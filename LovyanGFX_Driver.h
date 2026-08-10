@@ -60,7 +60,6 @@ public:
       // Adjusted PCLK frequency for better stability based on common 800x480 RGB panels
       // Original: cfg.freq_write = 21000000;
       cfg.freq_write = 16000000; // Try 16 MHz for stability. You can try 18000000 or 20000000 if 16 is too slow.
-
       // Adjusted timing parameters for more robust synchronization
       // These values are common for 800x480 RGB displays, but may need fine-tuning.
       // Original: cfg.hsync_front_porch = 8;
@@ -69,7 +68,6 @@ public:
       cfg.hsync_front_porch = 40; // Common value for 800x480
       cfg.hsync_pulse_width = 48; // Common value for 800x480
       cfg.hsync_back_porch = 13;  // Common value for 800x480
-
       // Original: cfg.vsync_front_porch = 8;
       // Original: cfg.vsync_pulse_width = 4;
       // Original: cfg.vsync_back_porch = 8;
