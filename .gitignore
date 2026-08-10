@@ -1,9 +1,23 @@
-.venv/
-__pycache__/
-*.py[cod]
+# OS
 .DS_Store
-.pytest_cache/
-.mypy_cache/
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Arduino / ESP32 build files
 build/
-dist/
-*.egg-info/
+.pio/
+*.bin
+*.elf
+*.map
+
+# Temporary files
+*.tmp
+*.log
+*~
+
+# Local secrets
+secrets.h
+arduino_secrets.h
