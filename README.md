@@ -1,117 +1,308 @@
-# CrowPanel AI Assistant
+# Local Desk AI Assistant
 
-A simple local-first AI assistant built for the **CrowPanel Advance 7-inch ESP32-S3** display. The panel connects over Wi-Fi to an **Ollama** server running on the local network, sends prompts to the Ollama API, and displays the generated response directly on the 800x480 screen.
+Local Desk AI Assistant is a local-first touchscreen assistant for an ESP32-S3 7-inch 800x480 RGB panel. It is created and maintained by **lepczynski-cloud**.
 
-The project is intentionally small and represents the first working stage of a private home AI assistant.
-
-## Video
-
-[![I Built Local Offline AI Assistant with ESP32 & Ollama](https://img.youtube.com/vi/YXOzE8Rg--g/0.jpg)](https://www.youtube.com/watch?v=YXOzE8Rg--g)
-
-**YouTube:** https://www.youtube.com/watch?v=YXOzE8Rg--g
-
-<!--
-## Demo GIF
-
-Add your GIF to the repository as `demo.gif`, then uncomment this section:
-
-![CrowPanel AI Assistant demo](demo.gif)
--->
-
-## What it does
-
-- Runs on CrowPanel Advance with ESP32-S3 and an 800x480 display.
-- Connects to a local Wi-Fi network.
-- Sends HTTP POST requests to the Ollama `/api/generate` endpoint.
-- Uses `smollm2:135m` in the current sketch.
-- Displays the user question and AI response on the CrowPanel screen.
-- Generates a short joke periodically when the assistant is idle.
-- Keeps the AI processing on your own local server instead of using a cloud AI API.
-
-## How it works
+Repository:
 
 ```text
-CrowPanel Advance (ESP32-S3)
-          |
-          | Wi-Fi / HTTP
-          v
-   Local Ollama server
-          |
-          v
-     Local AI model
+https://github.com/lepczynski-cloud/crowpanel_AI_assistant
 ```
 
-The ESP32-S3 handles the display and communication. The language model itself runs on another machine on the same network, for example an old laptop running Ollama.
+The panel sends prompts only to services on the local network:
+
+- **Ollama** generates text answers.
+- The optional **Voice server** performs local speech recognition with faster-whisper.
+- Optional **Piper TTS** turns the answer into a local WAV file for panel playback.
+
+No cloud AI API, vendor account, telemetry service, or proprietary factory application is required.
+
+## Release 0.5.7
+
+Version 0.5.7 keeps the hardware-confirmed stable renderer from 0.5.5 and fixes the remaining Windows Voice launcher failure.
+
+The 0.5.6 launcher correctly prepared a PCM-only faster-whisper runtime, but then ran an unnecessary `pip uninstall av` command. When PyAV was already absent, pip returned success while printing a warning to stderr. Windows PowerShell 5.1 could promote that harmless warning to `NativeCommandError` because the script used strict error handling.
+
+The 0.5.7 launcher:
+
+- no longer runs the unnecessary PyAV uninstall command,
+- keeps fresh environments PyAV-free by installing faster-whisper with `--no-deps`,
+- updates a partial 0.5.6 environment in place instead of downloading everything again,
+- evaluates Python and pip commands by their real process exit code,
+- preserves strict error handling for PowerShell operations,
+- verifies the complete STT/TTS runtime before starting Uvicorn,
+- writes the environment schema marker only after verification succeeds,
+- keeps the one-double-click startup workflow.
+
+No Windows security-policy exception is required for the PyAV issue.
+
+## Main features
+
+- modern dark/cyan touch interface with rounded controls,
+- stable low-cost renderer verified on the target panel,
+- animated startup diagnostics without full-screen interaction flicker,
+- camera-safe Home screen with version, Wi-Fi, Ollama, and optional Voice status,
+- on-screen keyboard for typed prompts and settings,
+- Quick prompts,
+- editable Wi-Fi name and password stored in ESP32 NVS,
+- editable local server host, Ollama port, Voice port, and Ollama model,
+- English, Polish, and automatic reply-language modes,
+- English as the default recognition and answer language,
+- direct local Ollama `/api/tags` and `/api/generate` integration,
+- six-second microphone recording with local STT retries and diagnostics,
+- optional spoken replies through Piper,
+- one-click Windows Voice launcher and optional desktop shortcut,
+- CLion/PlatformIO project layout,
+- no IP addresses on Home or the boot screen; detailed addresses remain in Settings.
+
+## Architecture
+
+```text
+ESP32-S3 touch panel
+  |
+  +-- local HTTP --> Ollama :11434
+  |                  /api/tags
+  |                  /api/generate
+  |
+  +-- optional ----> Voice server :8080
+                     /health
+                     /api/stt  -> PCM decoder -> faster-whisper
+                     /api/tts  -> Piper -> WAV
+```
+
+Typed and Quick prompts go directly to Ollama. Voice mode records PCM WAV on the panel, sends it to the optional Voice server, forwards the recognized text to Ollama, and optionally plays a Piper-generated WAV through the panel speaker.
+
+## Tested hardware profile
+
+Use the normal build with the rear switches set to:
+
+```text
+S1 = 0
+S0 = 0
+Mode = MIC & SPK
+PlatformIO environment = crowpanel_v12_local_ai
+```
+
+The working display baseline is preserved:
+
+```text
+Resolution:          800 x 480
+Pixel clock:         16 MHz
+Horizontal timing:   40 / 48 / 13
+Vertical timing:     1 / 31 / 13
+Microphone:          standard I2S
+```
+
+The PDM targets are diagnostic alternatives for other hardware revisions. Do not use them when the normal microphone works in the `0/0` switch position.
 
 ## Requirements
 
-### Hardware
+### Panel development
 
-- CrowPanel Advance 7-inch ESP32-S3
-- Wi-Fi network
-- Computer, laptop, Raspberry Pi, or another machine capable of running Ollama
+- compatible ESP32-S3 7-inch 800x480 RGB touch panel using this project's pinout,
+- 16 MB flash and PSRAM,
+- CLion with PlatformIO or PlatformIO Core,
+- Git available in `PATH`,
+- USB serial driver when required by Windows.
 
-### Software
+### Local AI computer
 
-- Arduino IDE with ESP32 support
-- LovyanGFX
-- Ollama
-- Ollama model used by the sketch: `smollm2:135m`
+- Windows 10/11 for the included one-click Voice launcher,
+- Python 3.10-3.13 for optional Voice,
+- Ollama running on the same LAN,
+- at least one local Ollama model.
 
-## Configuration
+Example:
 
-Open `AIassistant_CrowPanel_ESP32_Advance.ino` and set your Wi-Fi credentials:
-
-```cpp
-const char* ssid = "YOUR_WIFI_NAME";
-const char* password = "YOUR_WIFI_PASSWORD";
+```powershell
+ollama pull smollm2:latest
+ollama list
 ```
 
-Then set the address of the Ollama server:
-
-```cpp
-const char* invoke_url = "http://192.168.1.100:11434/api/generate";
-```
-
-Replace `192.168.1.100` with the local IP address of the machine running Ollama.
-
-The model used by the current code is configured in the request as:
-
-```cpp
-"model": "smollm2:135m"
-```
-
-Make sure that model is available on your Ollama server before running the sketch.
-
-## Upload
-
-1. Open `AIassistant_CrowPanel_ESP32_Advance.ino` in Arduino IDE.
-2. Keep `LovyanGFX_Driver.h` and `pins_config.h` in the same sketch directory.
-3. Configure Wi-Fi and the Ollama server address.
-4. Select the correct ESP32-S3 board/settings for your CrowPanel Advance.
-5. Compile and upload the sketch.
-
-## Current stage
-
-This repository contains the first proof-of-concept version of the assistant. The current sketch starts with a predefined question (`Why is the sky blue?`) and then periodically requests jokes from the local model.
-
-The GT911 touch controller is configured in the display driver, but this version does not yet provide an on-screen keyboard or interactive prompt entry.
-
-Planned next steps include a more complete GUI, touch-based interaction, speech-to-text, text-to-speech, and local smart-home control.
-
-## Files
+Ollama must accept LAN connections on port `11434`. From another device on the same network, this address should return JSON:
 
 ```text
-AIassistant_CrowPanel_ESP32_Advance.ino  Main Arduino sketch
-LovyanGFX_Driver.h                       CrowPanel display and touch configuration
-pins_config.h                            Display resolution configuration
-README.md                                Project documentation
-LICENSE                                  MIT license
-.gitignore                               Git ignore rules
+http://YOUR-PC-IP:11434/api/tags
 ```
 
-## License
+## First panel upload
 
-This project is released under the MIT License. See [LICENSE](LICENSE).
+Copy:
 
-Third-party libraries used by the project remain subject to their respective licenses.
+```text
+include/secrets.example.h
+```
+
+to:
+
+```text
+include/secrets.h
+```
+
+Set first-boot defaults:
+
+```cpp
+#define WIFI_SSID "YOUR_WIFI_NAME"
+#define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
+#define DEFAULT_AI_HOST "192.168.1.100"
+#define DEFAULT_OLLAMA_PORT 11434
+#define DEFAULT_VOICE_PORT 8080
+#define DEFAULT_OLLAMA_MODEL "smollm2:latest"
+```
+
+`include/secrets.h` is ignored by Git. Real Wi-Fi values are copied to ESP32 NVS only when no saved values exist. Wi-Fi, server host, ports, model, language, and spoken-reply state can later be changed on the touchscreen.
+
+Open `platformio.ini` in CLion and upload:
+
+```powershell
+pio run -e crowpanel_v12_local_ai -t upload
+pio device monitor -b 115200
+```
+
+Do not erase NVS during a normal update. An erase removes all saved settings.
+
+## Touch interface
+
+### Home
+
+Home shows only camera-safe information:
+
+- application version,
+- Wi-Fi state,
+- Ollama state,
+- optional Voice state,
+- readiness message.
+
+It provides Type, Voice, Quick, Settings, and spoken-reply controls.
+
+### Settings
+
+Settings uses three tabs:
+
+- **Wi-Fi** — network name, masked password, reconnect action, and panel network details.
+- **Servers** — local server host, Ollama port, Voice port, and current service state.
+- **Assistant** — Ollama model, reply language, spoken reply, and microphone profile.
+
+The bottom bar contains only Health, About, and Back.
+
+### Language
+
+The default is English. The selector offers:
+
+```text
+English | Polish | Auto
+```
+
+- **English** recognizes and answers in English.
+- **Polish** recognizes and answers in Polish.
+- **Auto** detects the spoken language and asks Ollama to answer in the request language.
+
+## Start optional Voice on Windows
+
+Double-click:
+
+```text
+START_VOICE_SERVER.cmd
+```
+
+On first use, the launcher creates `server/.venv`, installs dependencies, downloads the local Whisper model and English Piper voice, validates the runtime, and starts port `8080`.
+
+When updating directly over a 0.5.6 project folder, the launcher repairs the partial private environment in place. When using a new folder, copy only `server/models` from the previous folder to avoid downloading the models again; do not copy `server/.venv` unless you intend to migrate it in place.
+
+Wait for:
+
+```text
+[Local Desk AI] faster-whisper is ready.
+[Local Desk AI] Piper TTS is ready.
+INFO: Application startup complete.
+```
+
+The Voice server can be started before or after the panel. Every tap on Voice performs a fresh health check, so a panel reboot is not required.
+
+To create a desktop shortcut, run once:
+
+```text
+CREATE_VOICE_SERVER_SHORTCUT.cmd
+```
+
+The server is not installed as a Windows service. Close its window or press `Ctrl+C` to stop it and release memory.
+
+### Windows App Control compatibility
+
+The panel sends one known audio format: 16-bit mono PCM WAV. Version 0.5.7 intentionally omits PyAV in fresh environments and uses a small in-memory compatibility placeholder only so faster-whisper can import. The generic PyAV media decoder is never executed.
+
+This specifically avoids errors such as:
+
+```text
+ImportError: DLL load failed while importing filter: application control policy blocked this file
+```
+
+Do not disable Windows App Control for this project. If another required native module is blocked, the launcher reports the exact failed import instead of repeatedly reinstalling everything.
+
+## Voice diagnostics
+
+The most recent microphone request is stored locally as:
+
+```text
+server/debug/last_stt.wav
+```
+
+This file is ignored by Git. Play it when recognition is unreliable:
+
+- clear speech with empty text usually indicates language/model tuning,
+- very quiet audio suggests moving closer to the microphone,
+- silence suggests the wrong hardware switch or microphone environment,
+- distorted audio suggests the wrong I2S/PDM profile.
+
+Health endpoints:
+
+```text
+http://127.0.0.1:8080/health
+http://YOUR-PC-IP:8080/health
+```
+
+## Project layout
+
+```text
+platformio.ini                     PlatformIO environments
+src/main.cpp                       main firmware
+src/display_smoke_test.cpp         display-only diagnostic target
+include/BoardConfig.h              board pins and audio profile
+include/CrowPanelDisplay.h         working RGB/touch driver configuration
+include/DefaultConfig.h            first-boot defaults
+include/secrets.example.h          safe template; copy to secrets.h locally
+START_VOICE_SERVER.cmd             one-click Windows Voice launcher
+CREATE_VOICE_SERVER_SHORTCUT.cmd   optional desktop shortcut creator
+server/                            optional local STT/TTS companion
+docs/                              focused setup and troubleshooting guides
+CHANGELOG.md                       release history
+THIRD_PARTY_NOTICES.md             dependency and model notices
+```
+
+The repository intentionally excludes:
+
+```text
+include/secrets.h
+.pio/
+server/.venv/
+server/models/
+server/debug/
+*.wav
+```
+
+## Documentation
+
+- [Upload with CLion and PlatformIO](docs/UPLOAD_WITH_CLION.md)
+- [Voice setup and troubleshooting](docs/VOICE_SETUP.md)
+- [Local network checklist](docs/LOCAL_NETWORK_CHECKLIST.md)
+- [Wi-Fi configuration](docs/WIFI_CONFIGURATION.md)
+- [Hardware audio notes](docs/HARDWARE_AUDIO_NOTES.md)
+- [Black-screen recovery](docs/TROUBLESHOOTING_BLACK_SCREEN.md)
+- [Release notes](docs/RELEASE_NOTES_v0.5.7.md)
+
+## Licensing
+
+Firmware, documentation, and root helper scripts are released under the MIT License; see `LICENSE`.
+
+The optional `server/` companion is released under GPL-3.0-or-later because it integrates the current GPL-licensed Piper package; see `server/LICENSE`.
+
+Downloaded libraries and model files remain under their upstream licenses. See `THIRD_PARTY_NOTICES.md`.

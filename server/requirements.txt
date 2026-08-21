@@ -1,0 +1,17 @@
+# Runtime dependencies for the on-demand Voice server.
+#
+# faster-whisper is installed separately with --no-deps by start_voice_server.ps1.
+# Its mandatory metadata lists PyAV, but Local Desk AI never uses the generic
+# PyAV decoder: panel PCM WAV is decoded with wave + NumPy and passed directly
+# to faster-whisper. Fresh environments therefore omit PyAV; legacy copies are shadowed before import so their native DLLs are not loaded.
+
+fastapi>=0.115,<1
+uvicorn>=0.30,<1
+requests>=2.32,<3
+numpy>=1.26,<3
+ctranslate2>=4.0,<5
+huggingface_hub>=0.24,<2
+tokenizers>=0.13,<1
+onnxruntime>=1.14,<2
+tqdm>=4.66,<5
+piper-tts==1.7.0
