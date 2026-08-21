@@ -21,3 +21,24 @@ build/
 # Local secrets
 secrets.h
 arduino_secrets.h
+
+# Additional IDE output
+cmake-build-*/
+
+# Additional PlatformIO output
+.pioenvs/
+.piolibdeps/
+*.hex
+
+# Explicit local secrets
+include/secrets.h
+
+# Python runtime and downloaded local models
+__pycache__/
+*.py[cod]
+server/.venv/
+server/__pycache__/
+server/debug/
+server/models/
+server/*.wav
+server/*.tmp
