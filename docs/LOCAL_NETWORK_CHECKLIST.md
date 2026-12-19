@@ -85,7 +85,7 @@ Allow inbound TCP connections from the private/local subnet to:
 8080   optional Voice server
 ```
 
-Keep the Windows network profile set to Private for a trusted home LAN.
+Keep the Windows network profile set to Private for a trusted home LAN. Restrict inbound rules to the panel IP where possible; never forward these ports to the Internet. Local HTTP APIs are not authenticated or encrypted.
 
 ## 5. Router and Wi-Fi
 

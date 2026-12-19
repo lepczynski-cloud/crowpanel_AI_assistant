@@ -112,7 +112,7 @@ If the LAN URL is blocked, allow inbound TCP port `8080` for the Private network
 
 Speak after the start cue and finish within six seconds. The firmware warms the microphone before recording and sends audio-level diagnostics.
 
-For a failed recognition attempt, play:
+Diagnostic WAV capture is disabled by default. Temporarily set `SaveLastWav = "true"` in `server/voice_server.config.ps1`, restart Voice and reproduce the failed recognition attempt. Then play:
 
 ```text
 server/debug/last_stt.wav
@@ -127,7 +127,7 @@ Silence                     verify S1=0/S0=0 and the normal build
 Distorted/noisy audio       verify the selected I2S/PDM profile
 ```
 
-The console line beginning with `STT audio stats:` contains peak, RMS, gain, trimming, and recognition attempts.
+The console line beginning with `STT audio stats:` contains peak, RMS, gain, trimming, and recognition attempts. Turn off diagnostic capture and delete the recorded WAV after troubleshooting.
 
 ## TTS
 

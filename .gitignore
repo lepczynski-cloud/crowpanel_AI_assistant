@@ -42,3 +42,7 @@ server/debug/
 server/models/
 server/*.wav
 server/*.tmp
+# Cloudflare build cache and generated web releases
+.build-venv/
+.platformio/
+web/firmware/

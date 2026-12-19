@@ -22,7 +22,7 @@ The launcher automatically:
 8. validates a real Piper WAV,
 9. starts Uvicorn on port `8080`.
 
-Nothing is installed as a permanent Windows service. Close the console or press `Ctrl+C` to stop it.
+Keep the Voice and Ollama ports restricted to your trusted LAN or panel IP; the APIs do not authenticate clients or encrypt local traffic. Nothing is installed as a permanent Windows service. Close the console or press `Ctrl+C` to stop it.
 
 Create an optional desktop shortcut by running once:
 
@@ -101,13 +101,13 @@ POST /api/generate    optional Ollama-compatible proxy
 
 ## Diagnostics
 
-The last request is saved as:
+Diagnostic recording is off by default. Set `SaveLastWav = "true"` in `voice_server.config.ps1` and restart to temporarily save the most recent valid request as:
 
 ```text
 debug/last_stt.wav
 ```
 
-The console reports audio format, duration, peak, RMS, preprocessing decisions, language attempts, and transcript text.
+The console reports audio format, duration, peak, RMS, preprocessing decisions, language attempts, and transcript length. Disable diagnostic capture and delete the WAV when finished.
 
 ## Manual rebuild
 

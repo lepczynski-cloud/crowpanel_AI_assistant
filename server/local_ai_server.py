@@ -19,6 +19,7 @@ launcher are the only network-dependent setup step.
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 import importlib.util
 import io
 import json
@@ -42,7 +43,7 @@ from starlette.background import BackgroundTask
 from pcm_whisper_compat import activate_pcm_only_pyav_stub, pcm_audio_decoder_status
 
 APP_NAME = "Local Desk AI Voice Server"
-APP_VERSION = "0.5.7"
+APP_VERSION = "0.5.8"
 OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
 
 WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "./models/faster-whisper-small")
@@ -70,7 +71,7 @@ PIPER_STARTUP_SELF_TEST = os.getenv(
     "PIPER_STARTUP_SELF_TEST", "true"
 ).strip().lower() in {"1", "true", "yes", "on"}
 
-STT_SAVE_LAST_WAV = os.getenv("STT_SAVE_LAST_WAV", "true").strip().lower() in {
+STT_SAVE_LAST_WAV = os.getenv("STT_SAVE_LAST_WAV", "false").strip().lower() in {
     "1", "true", "yes", "on"
 }
 DEBUG_DIR = Path(os.getenv("CROWPANEL_DEBUG_DIR", "./debug"))
@@ -83,7 +84,6 @@ TTS_SAMPLE_RATE_HINT = os.environ.get("TTS_SAMPLE_RATE_HINT", "22050")
 # panel WAV path is decoded below with wave + NumPy, so PyAV is not needed.
 _PCM_DECODER_STATUS = activate_pcm_only_pyav_stub()
 
-app = FastAPI(title=APP_NAME, version=APP_VERSION)
 _whisper_model: Optional[Any] = None
 _piper_voice: Optional[Any] = None
 _whisper_load_error = ""
@@ -259,7 +259,6 @@ def _piper_readiness() -> Dict[str, Any]:
     }
 
 
-@app.on_event("startup")
 def preload_local_models() -> None:
     """Load models when the on-demand service starts.
 
@@ -290,6 +289,35 @@ def preload_local_models() -> None:
             print(f"[Local Desk AI] Piper preload/self-test failed: {exc}", flush=True)
 
 
+@asynccontextmanager
+async def lifespan(_app):
+    preload_local_models()
+    yield
+
+
+app = FastAPI(title=APP_NAME, version=APP_VERSION, lifespan=lifespan)
+
+
+async def _limited_body(request: Request, maximum: int) -> bytes:
+    """Bound both Content-Length and chunked bodies before allocating memory."""
+    declared = request.headers.get("content-length")
+    if declared is not None:
+        try:
+            size = int(declared)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length") from exc
+        if size < 0:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length")
+        if size > maximum:
+            raise HTTPException(status_code=413, detail="Request too large")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > maximum:
+            raise HTTPException(status_code=413, detail="Request too large")
+        body.extend(chunk)
+    return bytes(body)
+
+
 @app.get("/health")
 def health() -> JSONResponse:
     stt = _whisper_readiness()
@@ -316,7 +344,7 @@ def health() -> JSONResponse:
 
 @app.post("/api/generate")
 async def generate_proxy(request: Request) -> Response:
-    payload = await request.body()
+    payload = await _limited_body(request, 1024 * 1024)
     try:
         upstream = requests.post(
             f"{OLLAMA_BASE_URL}/api/generate",
@@ -404,6 +432,8 @@ def _decode_pcm_wav(audio: bytes, target_rate: int = 16000) -> Tuple[np.ndarray,
             sample_rate = wav_file.getframerate()
             compression = wav_file.getcomptype()
             frame_count = wav_file.getnframes()
+            if not 8000 <= sample_rate <= 48000 or not 1 <= channels <= 2 or frame_count > sample_rate * 15:
+                raise HTTPException(status_code=400, detail="Unsupported WAV format or duration")
             raw = wav_file.readframes(frame_count)
     except (wave.Error, EOFError) as exc:
         raise HTTPException(status_code=400, detail=f"Invalid WAV input: {exc}") from exc
@@ -412,8 +442,8 @@ def _decode_pcm_wav(audio: bytes, target_rate: int = 16000) -> Tuple[np.ndarray,
         raise HTTPException(status_code=400, detail="Only uncompressed PCM WAV is supported")
     if sample_width != 2:
         raise HTTPException(status_code=400, detail="Only 16-bit PCM WAV is supported")
-    if channels < 1:
-        raise HTTPException(status_code=400, detail="WAV has no audio channels")
+    if len(raw) != frame_count * channels * sample_width:
+        raise HTTPException(status_code=400, detail="Truncated WAV data")
 
     samples_i16 = np.frombuffer(raw, dtype="<i2")
     if samples_i16.size == 0:
@@ -538,16 +568,16 @@ def _transcribe_once(
 
 @app.post("/api/stt")
 async def speech_to_text(request: Request) -> JSONResponse:
-    audio = await request.body()
+    audio = await _limited_body(request, 1024 * 1024)
     if not audio:
         raise HTTPException(status_code=400, detail="Empty audio body")
+
+    samples, decode_info = _decode_pcm_wav(audio)
+    audio_stats = _wav_audio_stats_bytes(audio)
 
     if STT_SAVE_LAST_WAV:
         DEBUG_DIR.mkdir(parents=True, exist_ok=True)
         (DEBUG_DIR / "last_stt.wav").write_bytes(audio)
-
-    audio_stats = _wav_audio_stats_bytes(audio)
-    samples, decode_info = _decode_pcm_wav(audio)
     processed, preprocessing = _preprocess_for_whisper(samples)
     requested_language = _normalize_language(
         (request.headers.get("x-stt-language") or "").strip() or WHISPER_LANGUAGE
@@ -669,7 +699,7 @@ async def speech_to_text(request: Request) -> JSONResponse:
         "panel_peak=", request.headers.get("x-audio-peak"),
         "panel_mean_abs=", request.headers.get("x-audio-mean-abs"),
         "attempts=", attempts,
-        "text=", repr(text),
+        "text_length=", len(text),
         flush=True,
     )
 
@@ -691,11 +721,13 @@ async def speech_to_text(request: Request) -> JSONResponse:
 @app.post("/api/tts")
 async def text_to_speech(request: Request) -> FileResponse:
     try:
-        payload = await request.json()
-    except json.JSONDecodeError as exc:
+        payload = json.loads(await _limited_body(request, 16 * 1024))
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise HTTPException(status_code=400, detail="Expected JSON body") from exc
 
-    text = str(payload.get("text", "")).strip()
+    if not isinstance(payload, dict) or not isinstance(payload.get("text"), str):
+        raise HTTPException(status_code=400, detail="Expected JSON object with text string")
+    text = payload["text"].strip()
     if not text:
         raise HTTPException(status_code=400, detail="Text is empty")
     if len(text) > 1200:

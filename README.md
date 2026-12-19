@@ -2,11 +2,13 @@
 
 Local Desk AI Assistant is a local-first touchscreen assistant for an ESP32-S3 7-inch 800x480 RGB panel. It is created and maintained by **lepczynski-cloud**.
 
-Repository:
+[![Local Desk AI Assistant running on the real CrowPanel](web/assets/local-desk-ai.webp)](https://github.com/lepczynski-cloud/crowpanel_AI_assistant)
 
-```text
-https://github.com/lepczynski-cloud/crowpanel_AI_assistant
-```
+**A private AI companion for your desk.** Use a touchscreen to access Ollama on your own computer, with optional local voice recognition and speech playback.
+
+- [Project source on GitHub](https://github.com/lepczynski-cloud/crowpanel_AI_assistant)
+- [Browser installation and binary downloads](docs/WEB_INSTALL.md)
+- [Project website](https://local-desk-ai.lepczynski.it/) (available once the suggested custom domain is configured) · [Cloudflare setup](docs/CLOUDFLARE_PAGES.md)
 
 The panel sends prompts only to services on the local network:
 
@@ -16,7 +18,25 @@ The panel sends prompts only to services on the local network:
 
 No cloud AI API, vendor account, telemetry service, or proprietary factory application is required.
 
-## Release 0.5.7
+## Release 0.5.8
+
+This release introduces the browser installer, ready-to-flash downloads, automated Cloudflare Pages deployments, a real project photo and a targeted security/privacy update for the optional Voice server. The stable display and audio hardware profile is unchanged. Read the [release notes](docs/RELEASE_NOTES_v0.5.8.md) and [security notes](docs/SECURITY_NOTES.md).
+
+## Install without a development environment
+
+After the project website has been deployed, connect the supported CrowPanel with a USB data cable and open the site in desktop Chrome or Edge over HTTPS. Choose Factory installation for new hardware or Update firmware for an existing compatible app0 installation. **The factory image overwrites settings. Do not select Erase device when updating.** Configure Wi-Fi and the Ollama server in the panel's Settings after flashing.
+
+Ready-to-flash factory and update binaries, SHA-256 checksums and a separate optional Windows Voice companion ZIP are published alongside the browser installer. No firmware source checkout, Arduino IDE or PlatformIO installation is needed on the user's computer. Ollama must still be running on a separate local computer; optional Voice requires its own Python setup.
+
+See [step-by-step browser installation and recovery](docs/WEB_INSTALL.md). For alternate touch or microphone profiles, use a local PlatformIO build instead.
+
+## Automatic Cloudflare Pages builds
+
+Connect this GitHub repository to a Cloudflare Pages project once. Select production branch `main`, framework preset `None`, build command `bash scripts/build_pages.sh`, output directory `web`, and repository root as the root directory. Every successful push compiles the standard firmware and publishes it together with the site. Failed builds do not replace the previous successful production deployment. No GitHub Actions or manually uploaded firmware releases are required.
+
+Full instructions: [Cloudflare Pages configuration](docs/CLOUDFLARE_PAGES.md).
+
+## Previous release 0.5.7
 
 Version 0.5.7 keeps the hardware-confirmed stable renderer from 0.5.5 and fixes the remaining Windows Voice launcher failure.
 
@@ -118,15 +138,15 @@ ollama pull smollm2:latest
 ollama list
 ```
 
-Ollama must accept LAN connections on port `11434`. From another device on the same network, this address should return JSON:
+Ollama must accept LAN connections on port `11434`. Restrict access to the panel or trusted local subnet using a firewall; do not forward Ollama or Voice ports to the Internet. Local traffic is plain HTTP and the project does not provide API authentication. From another device on the same network, this address should return JSON:
 
 ```text
 http://YOUR-PC-IP:11434/api/tags
 ```
 
-## First panel upload
+## First panel upload from source (optional)
 
-Copy:
+The browser build does not require `secrets.h`. If you want to compile your own firmware with first-boot defaults, optionally copy:
 
 ```text
 include/secrets.example.h
@@ -240,13 +260,13 @@ Do not disable Windows App Control for this project. If another required native 
 
 ## Voice diagnostics
 
-The most recent microphone request is stored locally as:
+Diagnostic audio capture is disabled by default. To troubleshoot, temporarily set `SaveLastWav = "true"` in `server/voice_server.config.ps1` and restart the Voice server. The most recent valid microphone request is then stored locally as:
 
 ```text
 server/debug/last_stt.wav
 ```
 
-This file is ignored by Git. Play it when recognition is unreliable:
+This file is ignored by Git. Disable capture and remove the recording when finished. Play it when recognition is unreliable:
 
 - clear speech with empty text usually indicates language/model tuning,
 - very quiet audio suggests moving closer to the microphone,
@@ -274,6 +294,10 @@ START_VOICE_SERVER.cmd             one-click Windows Voice launcher
 CREATE_VOICE_SERVER_SHORTCUT.cmd   optional desktop shortcut creator
 server/                            optional local STT/TTS companion
 docs/                              focused setup and troubleshooting guides
+web/                               static site, photos and browser installer
+scripts/build_pages.sh             automatic Cloudflare Pages build
+tools/                             firmware export and release verification
+tests/                             offline release validation tests
 CHANGELOG.md                       release history
 THIRD_PARTY_NOTICES.md             dependency and model notices
 ```
@@ -291,13 +315,28 @@ server/debug/
 
 ## Documentation
 
+- [Browser installation and downloads](docs/WEB_INSTALL.md)
+- [Automatic Cloudflare Pages builds](docs/CLOUDFLARE_PAGES.md)
+- [Security and privacy](docs/SECURITY_NOTES.md)
 - [Upload with CLion and PlatformIO](docs/UPLOAD_WITH_CLION.md)
 - [Voice setup and troubleshooting](docs/VOICE_SETUP.md)
 - [Local network checklist](docs/LOCAL_NETWORK_CHECKLIST.md)
 - [Wi-Fi configuration](docs/WIFI_CONFIGURATION.md)
 - [Hardware audio notes](docs/HARDWARE_AUDIO_NOTES.md)
 - [Black-screen recovery](docs/TROUBLESHOOTING_BLACK_SCREEN.md)
-- [Release notes](docs/RELEASE_NOTES_v0.5.7.md)
+- [Latest release notes](docs/RELEASE_NOTES_v0.5.8.md)
+- [Previous release notes](docs/RELEASE_NOTES_v0.5.7.md)
+
+## Other projects
+
+- [CrowPanel Rotary Buddy](https://crowpanel-rotary-buddy.lepczynski.it/) - media control and animated desk buddy.
+- [Online Admin Toolkit](https://admintoolkit.lepczynski.it/) - local-first browser utilities.
+- [ESP32 Admin Pocket Toolkit](https://esp32-admin-toolkit.lepczynski.it/) - offline admin tools.
+- [CrowPanel Pocket Arcade](https://pocket-arcade.lepczynski.it/) - touchscreen games.
+- [ESP32 PC Control Deck](https://github.com/lepczynski-cloud/ESP32-PC-Control-Deck) - USB desktop controls.
+- [ASCII Camera Studio](https://asciicamera.lepczynski.it/) - ASCII art in your browser.
+
+More: [GitHub](https://github.com/lepczynski-cloud), [blog](https://lepczynski.it/), [YouTube](https://www.youtube.com/@WojciechLepczynski).
 
 ## Licensing
 

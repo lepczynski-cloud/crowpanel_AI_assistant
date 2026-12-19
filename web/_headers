@@ -1,0 +1,8 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+/firmware/*
+  Cache-Control: no-cache, must-revalidate
+/firmware/*.bin
+  Content-Type: application/octet-stream

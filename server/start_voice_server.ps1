@@ -19,7 +19,7 @@ if (-not $VoiceServer) {
     throw "voice_server.config.ps1 did not define `$VoiceServer."
 }
 
-$EnvironmentSchema = "v0.5.7-pcm-only-no-pyav-2"
+$EnvironmentSchema = "v0.5.8-pcm-only-no-pyav-3"
 $FasterWhisperVersion = "1.2.1"
 
 function Write-Step([string]$Message) {
@@ -224,7 +224,6 @@ if ($installedFingerprint -ne $dependencyFingerprint) {
     # Do not run `pip uninstall av`. On Windows PowerShell 5.1, pip's harmless
     # "Skipping av as it is not installed" warning is emitted on stderr and can
     # be promoted to NativeCommandError even though pip exits successfully.
-    Set-Content -Path $requirementsMarker -Value $dependencyFingerprint -Encoding ASCII
 }
 else {
     Write-Step "Voice dependencies are already prepared."
@@ -248,7 +247,8 @@ if ($verifyExitCode -ne 0) {
     )
 }
 
-# Only mark the environment schema after installation and verification pass.
+# Only mark dependency and environment fingerprints after verification passes.
+Set-Content -Path $requirementsMarker -Value $dependencyFingerprint -Encoding ASCII
 Set-Content -Path $schemaMarker -Value $EnvironmentSchema -Encoding ASCII
 
 $modelDirectory = Join-Path $ScriptRoot $VoiceServer.WhisperModelDirectory

@@ -22,7 +22,7 @@ $VoiceServer = @{
     WhisperTrimSilence         = "true"
     WhisperRetryAutoLanguage   = "true"
 
-    SaveLastWav                = "true"
+    SaveLastWav                = "false"
     DebugDirectory             = "debug"
     PreloadModels              = "true"
     PiperStartupSelfTest       = "true"

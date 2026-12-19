@@ -8,6 +8,12 @@ This repository does not include third-party Python wheels, PlatformIO packages,
 - **ArduinoJson** — MIT License.
 - **Arduino-ESP32 and the PlatformIO Espressif32 platform** — upstream component licenses apply.
 
+## Website and build tools
+
+- **ESP Web Tools 10.4.0** - upstream open-source license; loaded from unpkg only when the user enables browser flashing.
+- **PlatformIO Core and esptool** - upstream licenses apply.
+- Device photographs and project previews are supplied by the project author.
+
 ## Optional Voice dependencies
 
 - **faster-whisper** — MIT License.
@@ -17,7 +23,7 @@ This repository does not include third-party Python wheels, PlatformIO packages,
 
 ## PyAV note
 
-PyAV is not included or required by Local Desk AI 0.5.7, and fresh Voice environments do not install it. If a legacy private environment already contains PyAV, the compatibility layer shadows it before faster-whisper imports, so its native DLLs are not loaded. faster-whisper normally lists PyAV for generic media decoding, but this project accepts only the panel's fixed PCM WAV format and decodes that data with Python `wave` and NumPy before transcription.
+PyAV is not included or required by Local Desk AI 0.5.8, and fresh Voice environments do not install it. If a legacy private environment already contains PyAV, the compatibility layer shadows it before faster-whisper imports, so its native DLLs are not loaded. faster-whisper normally lists PyAV for generic media decoding, but this project accepts only the panel's fixed PCM WAV format and decodes that data with Python `wave` and NumPy before transcription.
 
 ## Downloaded models
 

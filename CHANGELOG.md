@@ -2,7 +2,13 @@
 
 All notable project changes are documented here.
 
-The public repository currently contains the original Stage 1 proof of concept. Versions 0.2.x through 0.5.6 were local development and hardware-validation builds. Version 0.5.7 is prepared as the new main repository release.
+## 0.5.8 - Web installer and automated release
+
+- Added a minimalist responsive project site, authentic photos and related-project links.
+- Added Cloudflare Pages compilation, factory/update manifests, binary downloads, Voice companion ZIP and SHA-256 validation.
+- Retained original hardware/renderer and updated the application version.
+- Raised Voice dependency security floors, added bounded request and WAV validation, moved startup to lifespan, disabled diagnostic WAV saving by default and stopped logging transcript contents.
+- Added release contract tests and deployment, installation and security documentation.
 
 ## 0.5.7 - Reliable Windows Voice launcher
 

@@ -24,7 +24,7 @@ static CrowPanelDisplay& gfx = panel;
 static Preferences preferences;
 
 static constexpr const char* APP_NAME = "Local Desk AI";
-static constexpr const char* APP_VERSION = "0.5.7";
+static constexpr const char* APP_VERSION = "0.5.8";
 static constexpr const char* PROJECT_OWNER = "lepczynski-cloud";
 static constexpr const char* PROJECT_URL = "github.com/lepczynski-cloud/crowpanel_AI_assistant";
 
