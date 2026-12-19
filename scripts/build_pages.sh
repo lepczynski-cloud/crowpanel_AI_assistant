@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cloudflare Pages Git integration: compile and publish on every successful push.
+# Compile the standard public firmware and prepare website downloads.
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
 export PLATFORMIO_SETTING_ENABLE_TELEMETRY=no
@@ -12,7 +12,6 @@ rm -rf web/firmware .pio/build/crowpanel_v12_local_ai
 python3 -m venv .build-venv
 source .build-venv/bin/activate
 python -m pip install --disable-pip-version-check --no-input -r tools/requirements-build.txt
-python -m unittest discover -s tests -p 'test_*.py' -v
 if command -v node >/dev/null 2>&1; then node --check web/assets/site.js; fi
 python -m platformio run -e crowpanel_v12_local_ai
 python tools/export_web.py

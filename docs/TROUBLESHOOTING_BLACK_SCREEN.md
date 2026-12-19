@@ -13,14 +13,12 @@ Do not replace this with generic 800x480 timing values unless you are testing a 
 
 ## First check
 
-Upload the display-only target:
+Confirm the board matches the supported hardware profile and use a known-good USB data cable. Reinstall the standard firmware (factory installation clears settings), or upload from source:
 
 ```bash
-pio run -e crowpanel_v12_display_test -t upload
+pio run -e crowpanel_v12_local_ai -t upload
 pio device monitor -b 115200
 ```
-
-The test should show color blocks and touch coordinates.
 
 ## If the screen is still black
 
@@ -37,13 +35,6 @@ Display initialization sequence finished.
 If the display works but touch does not, try the alternate touch address:
 
 ```bash
-pio run -e crowpanel_v12_display_test_touch_0x14 -t upload
+pio run -e crowpanel_v12_local_ai_touch_0x14 -t upload
 ```
 
-## After a successful display test
-
-Upload the full assistant:
-
-```bash
-pio run -e crowpanel_v12_local_ai -t upload
-```

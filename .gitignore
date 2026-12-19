@@ -42,7 +42,19 @@ server/debug/
 server/models/
 server/*.wav
 server/*.tmp
-# Cloudflare build cache and generated web releases
+# Build cache and generated web releases
 .build-venv/
 .platformio/
 web/firmware/
+
+# Private environment and credential files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.wav
+*.onnx
+server/voice_server.local.ps1

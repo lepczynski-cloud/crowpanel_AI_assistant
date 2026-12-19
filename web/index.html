@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#101a22">
   <meta property="og:title" content="Local Desk AI | Your private ESP32 assistant">
   <meta property="og:description" content="Local Ollama, optional offline voice, and a 7-inch touchscreen. Open source, built for your desk.">
-  <meta property="og:image" content="./assets/local-desk-ai.webp">
+  <meta property="og:image" content="https://local-desk-ai.lepczynski.it/assets/local-desk-ai.webp">
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
   <link rel="stylesheet" href="./assets/site.css">
   <script src="./assets/site.js" defer></script>
@@ -27,12 +27,19 @@
         <div class="actions"><a class="button primary" href="#install">Install firmware ↗</a><a class="button secondary" href="https://github.com/lepczynski-cloud/crowpanel_AI_assistant">Explore the code</a></div>
         <div class="chips"><span>ESP32-S3</span><span>Ollama</span><span>Optional local voice</span></div>
       </div>
-      <figure class="hero-image"><img src="./assets/local-desk-ai.webp" alt="Actual Local Desk AI Assistant running on a 7-inch CrowPanel, connected by USB on a wooden desk" width="2048" height="922" fetchpriority="high"><figcaption><span class="dot"></span> Real device · 7-inch 800 × 480 touchscreen</figcaption></figure>
+      <figure class="hero-image"><img src="./assets/local-desk-ai.webp" alt="Actual Local Desk AI Assistant running on a 7-inch CrowPanel, connected by USB on a wooden desk" width="1360" height="850" fetchpriority="high"><figcaption><span class="dot"></span> Real device · 7-inch 800 × 480 touchscreen</figcaption></figure>
+    </section>
+    <section id="gallery" class="section gallery-section">
+      <p class="eyebrow">A CLOSER LOOK</p><h2>On the device.</h2>
+      <div class="device-gallery">
+        <figure class="hero-image"><a href="./assets/local-desk-ai-settings.webp"><img src="./assets/local-desk-ai-settings.webp" alt="Actual assistant settings screen with language and local model controls" width="1360" height="850" loading="lazy"></a><figcaption>Settings · Model, language and voice controls</figcaption></figure>
+        <figure class="hero-image"><a href="./assets/local-desk-ai-startup.webp"><img src="./assets/local-desk-ai-startup.webp" alt="Actual assistant startup screen checking local service readiness" width="1360" height="850" loading="lazy"></a><figcaption>Startup · Local service status</figcaption></figure>
+      </div>
     </section>
     <section id="features" class="section">
       <p class="eyebrow">WHAT IT DOES</p><h2>A small screen for your own AI.</h2>
       <div class="features">
-        <article class="card"><span class="index">01 / ASK</span><h3>Touch and type</h3><p>Use the on-screen keyboard or quick prompts. Select your Ollama model and switch between English, Polish and automatic reply language.</p></article>
+        <article class="card"><span class="index">01 / ASK</span><h3>Touch and type</h3><p>Use the on-screen keyboard with a movable cursor, or choose quick prompts. Select your Ollama model and switch between English, Polish and automatic reply language.</p></article>
         <article class="card"><span class="index">02 / SPEAK</span><h3>Optional local voice</h3><p>Record a short question with the panel microphone. A companion computer uses faster-whisper for recognition and Piper for optional spoken replies.</p></article>
         <article class="card"><span class="index">03 / CONTROL</span><h3>Keep it on your LAN</h3><p>Set Wi-Fi credentials, server IP, ports and model on the touchscreen. Home shows service readiness without exposing your addresses.</p></article>
       </div>
@@ -50,7 +57,6 @@
       <p id="browserStatus" class="muted" role="status">Browser flashing uses ESP Web Tools. The installer module is loaded only when enabled; direct binary downloads do not need it.</p>
       <p id="releaseLinks" class="technical" hidden><a href="./firmware/SHA256SUMS.txt">SHA-256 checksums</a> · <a href="./firmware/build-info.json">Build metadata</a> · <a href="https://github.com/lepczynski-cloud/crowpanel_AI_assistant/blob/main/docs/WEB_INSTALL.md">Manual flashing &amp; recovery</a></p>
       <noscript><p class="notice">Enable JavaScript to check the published firmware and open the browser installer. You can also build from the GitHub source.</p></noscript>
-      <p class="muted">The production site publishes a new firmware and website together after each successful Cloudflare Pages build. An unsuccessful build does not replace the previous successful release.</p>
     </section>
     <section id="setup" class="section">
       <p class="eyebrow">AFTER FLASHING</p><h2>Make it work on your network.</h2><p class="section-intro">The panel is a local client. Install and run Ollama separately on your computer. Voice is optional; text and quick prompts work without it.</p>
@@ -61,7 +67,7 @@ ollama list</code></pre><p>Configure Ollama to listen on your private LAN (for e
         <article class="card"><span class="index">STEP 03 / OPTIONAL</span><h3>Add voice on Windows</h3><p>Install Python 3.10–3.13 (3.12 recommended). Download and extract the Voice companion, then double-click <code>START_VOICE_SERVER.cmd</code>. It prepares a private environment and downloads local speech models on first run.</p><p id="voiceStatus" class="state" role="status">Checking companion package…</p><p id="voiceActions" hidden><a class="button secondary" href="./firmware/local-desk-ai-voice-windows.zip" download>Download Voice companion</a></p><p><a href="https://github.com/lepczynski-cloud/crowpanel_AI_assistant/blob/main/docs/VOICE_SETUP.md">Voice setup guide ↗</a></p></article>
       </div>
       <p class="notice"><strong>Privacy by design, not an Internet-facing service.</strong> Inference stays on your computer when configured locally. LAN traffic is plain HTTP and the local APIs have no project-level authentication. Keep the ports private. Model and software downloads need Internet access on first setup. Diagnostic recording is off by default.</p>
-      <article class="developer card"><div><p class="index">FOR MAKERS</p><h3>Prefer building it yourself?</h3><p>All source code, hardware variants and detailed instructions are on GitHub. Build the standard profile with PlatformIO, or choose another supported diagnostic target.</p><pre><code>pio run -e crowpanel_v12_local_ai
+      <article class="developer card"><div><p class="index">FOR MAKERS</p><h3>Prefer building it yourself?</h3><p>All source code, hardware variants and detailed instructions are on GitHub. Build the standard profile with PlatformIO, or choose another compatible hardware profile.</p><pre><code>pio run -e crowpanel_v12_local_ai
 pio run -e crowpanel_v12_local_ai -t upload</code></pre></div><a class="button secondary" href="https://github.com/lepczynski-cloud/crowpanel_AI_assistant">View source on GitHub ↗</a></article>
     </section>
     <section id="projects" class="section">

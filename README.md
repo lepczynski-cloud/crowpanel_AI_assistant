@@ -8,7 +8,7 @@ Local Desk AI Assistant is a local-first touchscreen assistant for an ESP32-S3 7
 
 - [Project source on GitHub](https://github.com/lepczynski-cloud/crowpanel_AI_assistant)
 - [Browser installation and binary downloads](docs/WEB_INSTALL.md)
-- [Project website](https://local-desk-ai.lepczynski.it/) (available once the suggested custom domain is configured) · [Cloudflare setup](docs/CLOUDFLARE_PAGES.md)
+- [Project website](https://local-desk-ai.lepczynski.it/)
 
 The panel sends prompts only to services on the local network:
 
@@ -18,42 +18,23 @@ The panel sends prompts only to services on the local network:
 
 No cloud AI API, vendor account, telemetry service, or proprietary factory application is required.
 
-## Release 0.5.8
+## Release 0.5.9
 
-This release introduces the browser installer, ready-to-flash downloads, automated Cloudflare Pages deployments, a real project photo and a targeted security/privacy update for the optional Voice server. The stable display and audio hardware profile is unchanged. Read the [release notes](docs/RELEASE_NOTES_v0.5.8.md) and [security notes](docs/SECURITY_NOTES.md).
+Improved text editing with a visible insertion cursor, touch positioning, navigation arrows and automatic horizontal scrolling. Updated project photos and selected runtime dependencies, including security fixes. The display and audio hardware configuration is unchanged.
+
+## Device gallery
+
+| Settings | Startup |
+| :---: | :---: |
+| [![Assistant settings](web/assets/local-desk-ai-settings.webp)](web/assets/local-desk-ai-settings.webp) | [![Local Desk AI startup](web/assets/local-desk-ai-startup.webp)](web/assets/local-desk-ai-startup.webp) |
 
 ## Install without a development environment
 
-After the project website has been deployed, connect the supported CrowPanel with a USB data cable and open the site in desktop Chrome or Edge over HTTPS. Choose Factory installation for new hardware or Update firmware for an existing compatible app0 installation. **The factory image overwrites settings. Do not select Erase device when updating.** Configure Wi-Fi and the Ollama server in the panel's Settings after flashing.
+Connect the supported CrowPanel with a USB data cable and open the [project website](https://local-desk-ai.lepczynski.it/) in desktop Chrome or Edge over HTTPS. Choose Factory installation for new hardware or Update firmware for an existing compatible app0 installation. **The factory image overwrites settings. Do not select Erase device when updating.** Configure Wi-Fi and the Ollama server in the panel's Settings after flashing.
 
 Ready-to-flash factory and update binaries, SHA-256 checksums and a separate optional Windows Voice companion ZIP are published alongside the browser installer. No firmware source checkout, Arduino IDE or PlatformIO installation is needed on the user's computer. Ollama must still be running on a separate local computer; optional Voice requires its own Python setup.
 
 See [step-by-step browser installation and recovery](docs/WEB_INSTALL.md). For alternate touch or microphone profiles, use a local PlatformIO build instead.
-
-## Automatic Cloudflare Pages builds
-
-Connect this GitHub repository to a Cloudflare Pages project once. Select production branch `main`, framework preset `None`, build command `bash scripts/build_pages.sh`, output directory `web`, and repository root as the root directory. Every successful push compiles the standard firmware and publishes it together with the site. Failed builds do not replace the previous successful production deployment. No GitHub Actions or manually uploaded firmware releases are required.
-
-Full instructions: [Cloudflare Pages configuration](docs/CLOUDFLARE_PAGES.md).
-
-## Previous release 0.5.7
-
-Version 0.5.7 keeps the hardware-confirmed stable renderer from 0.5.5 and fixes the remaining Windows Voice launcher failure.
-
-The 0.5.6 launcher correctly prepared a PCM-only faster-whisper runtime, but then ran an unnecessary `pip uninstall av` command. When PyAV was already absent, pip returned success while printing a warning to stderr. Windows PowerShell 5.1 could promote that harmless warning to `NativeCommandError` because the script used strict error handling.
-
-The 0.5.7 launcher:
-
-- no longer runs the unnecessary PyAV uninstall command,
-- keeps fresh environments PyAV-free by installing faster-whisper with `--no-deps`,
-- updates a partial 0.5.6 environment in place instead of downloading everything again,
-- evaluates Python and pip commands by their real process exit code,
-- preserves strict error handling for PowerShell operations,
-- verifies the complete STT/TTS runtime before starting Uvicorn,
-- writes the environment schema marker only after verification succeeds,
-- keeps the one-double-click startup workflow.
-
-No Windows security-policy exception is required for the PyAV issue.
 
 ## Main features
 
@@ -61,7 +42,7 @@ No Windows security-policy exception is required for the PyAV issue.
 - stable low-cost renderer verified on the target panel,
 - animated startup diagnostics without full-screen interaction flicker,
 - camera-safe Home screen with version, Wi-Fi, Ollama, and optional Voice status,
-- on-screen keyboard for typed prompts and settings,
+- on-screen keyboard with a visible, movable cursor, for typed prompts and settings,
 - Quick prompts,
 - editable Wi-Fi name and password stored in ESP32 NVS,
 - editable local server host, Ollama port, Voice port, and Ollama model,
@@ -116,7 +97,7 @@ The PDM targets are diagnostic alternatives for other hardware revisions. Do not
 
 ## Requirements
 
-### Panel development
+### Panel development (optional)
 
 - compatible ESP32-S3 7-inch 800x480 RGB touch panel using this project's pinout,
 - 16 MB flash and PSRAM,
@@ -163,7 +144,7 @@ Set first-boot defaults:
 ```cpp
 #define WIFI_SSID "YOUR_WIFI_NAME"
 #define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
-#define DEFAULT_AI_HOST "192.168.1.100"
+#define DEFAULT_AI_HOST ""  // Enter your own server host in Settings
 #define DEFAULT_OLLAMA_PORT 11434
 #define DEFAULT_VOICE_PORT 8080
 #define DEFAULT_OLLAMA_MODEL "smollm2:latest"
@@ -204,6 +185,10 @@ Settings uses three tabs:
 
 The bottom bar contains only Health, About, and Back.
 
+### Text editing
+
+Tap a text field to edit it. A vertical cursor marks the insertion point. Tap inside the text or use the left/right arrows to move it. Backspace removes the character before the cursor; new text is inserted at the cursor. Long input scrolls horizontally, and Wi-Fi passwords stay masked unless Show is selected.
+
 ### Language
 
 The default is English. The selector offers:
@@ -226,7 +211,7 @@ START_VOICE_SERVER.cmd
 
 On first use, the launcher creates `server/.venv`, installs dependencies, downloads the local Whisper model and English Piper voice, validates the runtime, and starts port `8080`.
 
-When updating directly over a 0.5.6 project folder, the launcher repairs the partial private environment in place. When using a new folder, copy only `server/models` from the previous folder to avoid downloading the models again; do not copy `server/.venv` unless you intend to migrate it in place.
+The launcher updates an existing private environment when dependencies change. When using a new folder, copy only `server/models` from the previous folder to avoid downloading the models again; do not copy `server/.venv` unless you intend to migrate it in place.
 
 Wait for:
 
@@ -248,7 +233,7 @@ The server is not installed as a Windows service. Close its window or press `Ctr
 
 ### Windows App Control compatibility
 
-The panel sends one known audio format: 16-bit mono PCM WAV. Version 0.5.7 intentionally omits PyAV in fresh environments and uses a small in-memory compatibility placeholder only so faster-whisper can import. The generic PyAV media decoder is never executed.
+The panel sends one known audio format: 16-bit mono PCM WAV. The Voice runtime intentionally omits PyAV in fresh environments and uses a small in-memory compatibility placeholder only so faster-whisper can import. The generic PyAV media decoder is never executed.
 
 This specifically avoids errors such as:
 
@@ -285,7 +270,6 @@ http://YOUR-PC-IP:8080/health
 ```text
 platformio.ini                     PlatformIO environments
 src/main.cpp                       main firmware
-src/display_smoke_test.cpp         display-only diagnostic target
 include/BoardConfig.h              board pins and audio profile
 include/CrowPanelDisplay.h         working RGB/touch driver configuration
 include/DefaultConfig.h            first-boot defaults
@@ -294,10 +278,6 @@ START_VOICE_SERVER.cmd             one-click Windows Voice launcher
 CREATE_VOICE_SERVER_SHORTCUT.cmd   optional desktop shortcut creator
 server/                            optional local STT/TTS companion
 docs/                              focused setup and troubleshooting guides
-web/                               static site, photos and browser installer
-scripts/build_pages.sh             automatic Cloudflare Pages build
-tools/                             firmware export and release verification
-tests/                             offline release validation tests
 CHANGELOG.md                       release history
 THIRD_PARTY_NOTICES.md             dependency and model notices
 ```
@@ -316,16 +296,12 @@ server/debug/
 ## Documentation
 
 - [Browser installation and downloads](docs/WEB_INSTALL.md)
-- [Automatic Cloudflare Pages builds](docs/CLOUDFLARE_PAGES.md)
-- [Security and privacy](docs/SECURITY_NOTES.md)
 - [Upload with CLion and PlatformIO](docs/UPLOAD_WITH_CLION.md)
 - [Voice setup and troubleshooting](docs/VOICE_SETUP.md)
 - [Local network checklist](docs/LOCAL_NETWORK_CHECKLIST.md)
 - [Wi-Fi configuration](docs/WIFI_CONFIGURATION.md)
 - [Hardware audio notes](docs/HARDWARE_AUDIO_NOTES.md)
 - [Black-screen recovery](docs/TROUBLESHOOTING_BLACK_SCREEN.md)
-- [Latest release notes](docs/RELEASE_NOTES_v0.5.8.md)
-- [Previous release notes](docs/RELEASE_NOTES_v0.5.7.md)
 
 ## Other projects
 

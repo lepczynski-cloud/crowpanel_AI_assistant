@@ -43,7 +43,7 @@ from starlette.background import BackgroundTask
 from pcm_whisper_compat import activate_pcm_only_pyav_stub, pcm_audio_decoder_status
 
 APP_NAME = "Local Desk AI Voice Server"
-APP_VERSION = "0.5.8"
+APP_VERSION = "0.5.9"
 OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
 
 WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "./models/faster-whisper-small")
@@ -345,21 +345,33 @@ def health() -> JSONResponse:
 @app.post("/api/generate")
 async def generate_proxy(request: Request) -> Response:
     payload = await _limited_body(request, 1024 * 1024)
+    # This optional compatibility endpoint must never forward local prompts
+    # to an environment proxy or follow an upstream HTTP redirect.
     try:
-        upstream = requests.post(
-            f"{OLLAMA_BASE_URL}/api/generate",
-            data=payload,
-            headers={"Content-Type": "application/json"},
-            timeout=120,
-        )
+        with requests.Session() as session:
+            session.trust_env = False
+            with session.post(
+                f"{OLLAMA_BASE_URL}/api/generate",
+                data=payload,
+                headers={"Content-Type": "application/json"},
+                timeout=(5, 120),
+                allow_redirects=False,
+                stream=True,
+            ) as upstream:
+                if 300 <= upstream.status_code < 400:
+                    raise HTTPException(status_code=502, detail="Unexpected Ollama redirect")
+                body = bytearray()
+                for chunk in upstream.iter_content(chunk_size=65536):
+                    if len(body) + len(chunk) > 4 * 1024 * 1024:
+                        raise HTTPException(status_code=502, detail="Ollama response too large")
+                    body.extend(chunk)
+                content_type = upstream.headers.get("content-type", "application/json").split(";", 1)[0].strip().lower()
+                if content_type not in {"application/json", "application/x-ndjson"}:
+                    content_type = "application/octet-stream"
+                return Response(content=bytes(body), status_code=upstream.status_code, media_type=content_type,
+                                headers={"X-Content-Type-Options": "nosniff"})
     except requests.RequestException as exc:
-        raise HTTPException(status_code=503, detail=f"Cannot reach Ollama: {exc}") from exc
-
-    return Response(
-        content=upstream.content,
-        status_code=upstream.status_code,
-        media_type=upstream.headers.get("content-type", "application/json"),
-    )
+        raise HTTPException(status_code=503, detail="Cannot reach configured Ollama service") from exc
 
 
 def _wav_audio_stats_bytes(audio: bytes) -> Dict[str, Any]:
@@ -566,6 +578,11 @@ def _transcribe_once(
     return text, info
 
 
+def _numeric_audio_header(request: Request, name: str) -> Optional[int]:
+    value = request.headers.get(name, "")
+    return int(value) if 0 < len(value) <= 5 and value.isascii() and value.isdecimal() else None
+
+
 @app.post("/api/stt")
 async def speech_to_text(request: Request) -> JSONResponse:
     audio = await _limited_body(request, 1024 * 1024)
@@ -696,8 +713,8 @@ async def speech_to_text(request: Request) -> JSONResponse:
         "STT audio stats:",
         audio_stats,
         "preprocessing=", preprocessing,
-        "panel_peak=", request.headers.get("x-audio-peak"),
-        "panel_mean_abs=", request.headers.get("x-audio-mean-abs"),
+        "panel_peak=", _numeric_audio_header(request, "x-audio-peak"),
+        "panel_mean_abs=", _numeric_audio_header(request, "x-audio-mean-abs"),
         "attempts=", attempts,
         "text_length=", len(text),
         flush=True,

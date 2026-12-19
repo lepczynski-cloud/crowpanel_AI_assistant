@@ -19,7 +19,7 @@ if (-not $VoiceServer) {
     throw "voice_server.config.ps1 did not define `$VoiceServer."
 }
 
-$EnvironmentSchema = "v0.5.8-pcm-only-no-pyav-3"
+$EnvironmentSchema = "v0.5.9-pcm-only-no-pyav-4"
 $FasterWhisperVersion = "1.2.1"
 
 function Write-Step([string]$Message) {

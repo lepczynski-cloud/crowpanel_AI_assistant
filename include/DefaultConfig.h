@@ -5,15 +5,15 @@
 #endif
 
 #ifndef WIFI_SSID
-  #define WIFI_SSID "YOUR_WIFI_NAME"
+  #define WIFI_SSID ""
 #endif
 
 #ifndef WIFI_PASSWORD
-  #define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
+  #define WIFI_PASSWORD ""
 #endif
 
 #ifndef DEFAULT_AI_HOST
-  #define DEFAULT_AI_HOST "192.168.1.100"
+  #define DEFAULT_AI_HOST ""
 #endif
 
 #ifndef DEFAULT_OLLAMA_PORT

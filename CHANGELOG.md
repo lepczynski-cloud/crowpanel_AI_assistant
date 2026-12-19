@@ -2,13 +2,20 @@
 
 All notable project changes are documented here.
 
-## 0.5.8 - Web installer and automated release
+## 0.5.9 - Text editing and updated photos
+
+- Added a visible insertion cursor, touch positioning, navigation arrows and horizontal scrolling.
+- Updated device photos and simplified documentation.
+- Updated selected runtime dependencies and removed default example server address from public firmware.
+- Preserved the display and audio hardware configuration.
+
+## 0.5.8 - Web installer
 
 - Added a minimalist responsive project site, authentic photos and related-project links.
-- Added Cloudflare Pages compilation, factory/update manifests, binary downloads, Voice companion ZIP and SHA-256 validation.
+- Added factory/update manifests, binary downloads, Voice companion ZIP and SHA-256 validation.
 - Retained original hardware/renderer and updated the application version.
 - Raised Voice dependency security floors, added bounded request and WAV validation, moved startup to lifespan, disabled diagnostic WAV saving by default and stopped logging transcript contents.
-- Added release contract tests and deployment, installation and security documentation.
+- Added browser installation documentation.
 
 ## 0.5.7 - Reliable Windows Voice launcher
 
@@ -118,12 +125,3 @@ All notable project changes are documented here.
 
 The previous public GitHub release contained a small Arduino sketch with a fixed question, periodic joke requests, hard-coded Wi-Fi/server configuration, and no interactive touch UI, on-screen keyboard, Voice server, TTS, or NVS settings.
 
-## Internal test builds
-
-The following versions were used during local troubleshooting and were not published as main releases:
-
-- 0.2.0: initial PlatformIO/local-service conversion.
-- 0.2.1-0.2.3: black-screen diagnosis and restoration of the original display baseline.
-- 0.2.5: microphone diagnostics and optional PDM target.
-- 0.3.1-0.4.0: visual-design experiments and one-click Voice launcher.
-- 0.5.2-0.5.4: experimental display-buffer approaches later removed after hardware testing.

@@ -24,7 +24,7 @@ static CrowPanelDisplay& gfx = panel;
 static Preferences preferences;
 
 static constexpr const char* APP_NAME = "Local Desk AI";
-static constexpr const char* APP_VERSION = "0.5.8";
+static constexpr const char* APP_VERSION = "0.5.9";
 static constexpr const char* PROJECT_OWNER = "lepczynski-cloud";
 static constexpr const char* PROJECT_URL = "github.com/lepczynski-cloud/crowpanel_AI_assistant";
 
@@ -163,6 +163,10 @@ static KeyboardTarget keyboardTarget = KeyboardTarget::Prompt;
 static SettingsSection settingsSection = SettingsSection::Wifi;
 static String keyboardTitle;
 static String keyboardValue;
+// Byte offsets always point to a complete UTF-8 character boundary.
+static size_t keyboardCaret = 0;
+static size_t keyboardViewStart = 0;
+static size_t keyboardViewEnd = 0;
 static bool keyboardShift = false;
 static bool keyboardSymbols = false;
 static bool keyboardShowPassword = false;
@@ -220,14 +224,72 @@ static String maskedPassword(const String& password) {
   return masked;
 }
 
-static String keyboardDisplayValue() {
+static bool utf8Continuation(char c) {
+  return (static_cast<uint8_t>(c) & 0xC0) == 0x80;
+}
+
+static size_t keyboardNext(size_t pos) {
+  if (pos >= keyboardValue.length()) return keyboardValue.length();
+  ++pos;
+  while (pos < keyboardValue.length() && utf8Continuation(keyboardValue[pos])) ++pos;
+  return pos;
+}
+
+static size_t keyboardPrevious(size_t pos) {
+  if (pos == 0) return 0;
+  --pos;
+  while (pos > 0 && utf8Continuation(keyboardValue[pos])) --pos;
+  return pos;
+}
+
+// Render only the selected range. A masked password uses one star per
+// character, not per UTF-8 byte; caret positions remain in the original text.
+static String keyboardDisplayRange(size_t start, size_t end) {
   if (keyboardTarget != KeyboardTarget::WifiPassword || keyboardShowPassword) {
-    return keyboardValue;
+    return keyboardValue.substring(start, end);
   }
   String masked;
-  masked.reserve(keyboardValue.length());
-  for (size_t i = 0; i < keyboardValue.length(); ++i) masked += '*';
+  masked.reserve(end - start);
+  for (size_t pos = start; pos < end; pos = keyboardNext(pos)) masked += '*';
   return masked;
+}
+
+static size_t keyboardMaxBytes() {
+  switch (keyboardTarget) {
+    case KeyboardTarget::WifiSsid: return 32;
+    case KeyboardTarget::WifiPassword: return 64;
+    case KeyboardTarget::Host: return 253;
+    case KeyboardTarget::OllamaPort:
+    case KeyboardTarget::VoicePort: return 5;
+    case KeyboardTarget::Model: return 256;
+    case KeyboardTarget::Prompt: return 2048;
+  }
+  return 2048;
+}
+
+static void keyboardInsert(char c) {
+  if (keyboardValue.length() >= keyboardMaxBytes()) return;
+  String updated;
+  if (!updated.reserve(keyboardValue.length() + 1)) return;
+  updated = keyboardValue.substring(0, keyboardCaret);
+  updated += c;
+  updated += keyboardValue.substring(keyboardCaret);
+  if (updated.length() != keyboardValue.length() + 1) return;
+  keyboardValue = updated;
+  ++keyboardCaret;
+}
+
+static void keyboardEraseBeforeCaret() {
+  if (keyboardCaret == 0) return;
+  const size_t previous = keyboardPrevious(keyboardCaret);
+  keyboardValue.remove(previous, keyboardCaret - previous);
+  keyboardCaret = previous;
+  if (keyboardViewStart > keyboardCaret) keyboardViewStart = keyboardCaret;
+}
+
+static void keyboardClear() {
+  keyboardValue = "";
+  keyboardCaret = keyboardViewStart = keyboardViewEnd = 0;
 }
 
 static String trimToWidth(const String& input, size_t maxLen) {
@@ -990,6 +1052,10 @@ static String httpStatusText(int code) {
 }
 
 static bool rawTcpConnect(const String& host, uint16_t port, uint32_t timeoutMs, String& detail) {
+  if (host.length() == 0) {
+    detail = "server not configured";
+    return false;
+  }
   if (WiFi.status() != WL_CONNECTED) {
     detail = "Wi-Fi disconnected";
     return false;
@@ -1462,7 +1528,7 @@ static void drawSettingsContent() {
     drawSettingsRow(SETTINGS_ROW_Y[3], "Panel address", localAddressText(),
                     "", UiIcon::Info, false);
   } else if (settingsSection == SettingsSection::Servers) {
-    drawSettingsRow(SETTINGS_ROW_Y[0], "Server host", settings.aiHost);
+    drawSettingsRow(SETTINGS_ROW_Y[0], "Server host", settings.aiHost.length() ? settings.aiHost : String("Not set"));
     drawSettingsRow(SETTINGS_ROW_Y[1], "Local AI port", String(settings.ollamaPort));
     drawSettingsRow(SETTINGS_ROW_Y[2], "Voice port", String(settings.voicePort));
     drawSettingsRow(SETTINGS_ROW_Y[3], "Service state", localServicesSummary(),
@@ -1592,12 +1658,67 @@ static String keyboardRow(uint8_t row) {
   return value;
 }
 
+static constexpr int16_t KEYBOARD_TEXT_X = 34;
+static constexpr int16_t KEYBOARD_TEXT_WIDTH = 610;
+static constexpr int16_t KEYBOARD_LEFT_X = 654;
+static constexpr int16_t KEYBOARD_RIGHT_X = 714;
+static constexpr int16_t KEYBOARD_ARROW_W = 52;
+
+// Keep the insertion point visible. Measure in pixels rather than cutting
+// after a fixed character count; never split a UTF-8 sequence.
+static void keyboardUpdateViewport() {
+  if (keyboardCaret > keyboardValue.length()) keyboardCaret = keyboardValue.length();
+  if (keyboardViewStart > keyboardCaret) keyboardViewStart = keyboardCaret;
+  while (keyboardViewStart < keyboardCaret &&
+         gfx.textWidth(keyboardDisplayRange(keyboardViewStart, keyboardCaret)) > KEYBOARD_TEXT_WIDTH - 4) {
+    keyboardViewStart = keyboardNext(keyboardViewStart);
+  }
+  // When moving left or deleting, use any available room before the caret.
+  while (keyboardViewStart > 0) {
+    const size_t previous = keyboardPrevious(keyboardViewStart);
+    if (gfx.textWidth(keyboardDisplayRange(previous, keyboardCaret)) > KEYBOARD_TEXT_WIDTH - 4) break;
+    keyboardViewStart = previous;
+  }
+  keyboardViewEnd = keyboardCaret;
+  while (keyboardViewEnd < keyboardValue.length()) {
+    const size_t next = keyboardNext(keyboardViewEnd);
+    if (gfx.textWidth(keyboardDisplayRange(keyboardViewStart, next)) > KEYBOARD_TEXT_WIDTH - 4) break;
+    keyboardViewEnd = next;
+  }
+}
+
 static void drawKeyboardInputField() {
   drawGlassPanel(18, 70, 764, 54, COLOR_CARD, COLOR_ACCENT, 27, COLOR_BG);
   useUiFont(UiFont::Body);
+  keyboardUpdateViewport();
+  const int16_t textY = 70 + (54 - gfx.fontHeight()) / 2;
+  const int16_t caretX = KEYBOARD_TEXT_X + gfx.textWidth(keyboardDisplayRange(keyboardViewStart, keyboardCaret));
   gfx.setTextColor(COLOR_TEXT, COLOR_CARD);
-  gfx.setCursor(34, 85);
-  gfx.print(trimToWidth(keyboardDisplayValue(), 54));
+  gfx.setCursor(KEYBOARD_TEXT_X, textY);
+  gfx.print(keyboardDisplayRange(keyboardViewStart, keyboardViewEnd));
+  // A steady 2px caret avoids timer-driven screen flicker on the RGB panel.
+  gfx.fillRect(caretX, textY - 2, 2, gfx.fontHeight() + 4, COLOR_TEXT);
+  drawButton(KEYBOARD_LEFT_X, 79, KEYBOARD_ARROW_W, 36, "<",
+             COLOR_CARD_SOFT, COLOR_BORDER, keyboardCaret > 0 ? COLOR_TEXT : COLOR_MUTED,
+             2, UiIcon::None, COLOR_CARD);
+  drawButton(KEYBOARD_RIGHT_X, 79, KEYBOARD_ARROW_W, 36, ">",
+             COLOR_CARD_SOFT, COLOR_BORDER, keyboardCaret < keyboardValue.length() ? COLOR_TEXT : COLOR_MUTED,
+             2, UiIcon::None, COLOR_CARD);
+}
+
+static void keyboardPlaceCaret(uint16_t x) {
+  useUiFont(UiFont::Body);
+  const int16_t target = static_cast<int16_t>(x) - KEYBOARD_TEXT_X;
+  size_t position = keyboardViewStart;
+  int16_t previousWidth = 0;
+  while (position < keyboardViewEnd) {
+    const size_t next = keyboardNext(position);
+    const int16_t width = gfx.textWidth(keyboardDisplayRange(keyboardViewStart, next));
+    if (target < (previousWidth + width) / 2) break;
+    position = next;
+    previousWidth = width;
+  }
+  keyboardCaret = position;
 }
 
 static void drawKeyboardKeyPanel() {
@@ -1766,6 +1887,8 @@ static void openKeyboard(KeyboardTarget target, const String& title, const Strin
   keyboardTarget = target;
   keyboardTitle = title;
   keyboardValue = initialValue;
+  keyboardCaret = keyboardValue.length();
+  keyboardViewStart = keyboardViewEnd = 0;
   keyboardShift = false;
   keyboardSymbols = false;
   keyboardShowPassword = false;
@@ -2167,11 +2290,16 @@ static bool ollamaGenerate(const String& prompt, String& answer, String& error) 
     return false;
   }
 
+  if (settings.aiHost.length() == 0) {
+    error = "Configure the server host in Settings";
+    return false;
+  }
+
   WiFiClient client;
   HTTPClient http;
   const String url = ollamaUrl();
   if (!http.begin(client, url)) {
-    Serial.println("HTTP begin failed for: " + url);
+    Serial.println("HTTP begin failed");
     error = "Cannot open the configured local endpoint";
     return false;
   }
@@ -2179,7 +2307,7 @@ static bool ollamaGenerate(const String& prompt, String& answer, String& error) 
   http.setReuse(false);
   http.addHeader("Content-Type", "application/json");
 
-  StaticJsonDocument<768> request;
+  DynamicJsonDocument request(1536 + prompt.length() + settings.model.length());
   request["model"] = settings.model;
   request["prompt"] = prompt;
   request["system"] = responseSystemPrompt();
@@ -2187,6 +2315,11 @@ static bool ollamaGenerate(const String& prompt, String& answer, String& error) 
   JsonObject options = request.createNestedObject("options");
   options["temperature"] = 0.6;
   options["num_predict"] = 180;
+  if (request.overflowed()) {
+    http.end();
+    error = "Not enough memory to prepare the request";
+    return false;
+  }
 
   String body;
   serializeJson(request, body);
@@ -2195,11 +2328,7 @@ static bool ollamaGenerate(const String& prompt, String& answer, String& error) 
   if (code <= 0) {
     String tcpDetail;
     rawTcpConnect(settings.aiHost, settings.ollamaPort, 5000, tcpDetail);
-    Serial.println("Ollama request failed: " + httpStatusText(code) +
-                   " | TCP " + tcpDetail +
-                   " | panel " + WiFi.localIP().toString() +
-                   " | gateway " + WiFi.gatewayIP().toString() +
-                   " | endpoint " + url);
+    Serial.println("Ollama request failed: " + httpStatusText(code) + " | TCP " + tcpDetail);
     error = "HTTP request failed: " + httpStatusText(code) +
             " | local TCP " + tcpDetail + ". Open Settings > Health for details.";
     http.end();
@@ -2246,7 +2375,7 @@ static bool speechToText(const AudioBuffer& audio, String& transcript, String& e
     WiFiClient client;
     HTTPClient http;
     if (!http.begin(client, url)) {
-      Serial.println("STT HTTP begin failed for: " + url);
+      Serial.println("STT HTTP begin failed");
       error = "Cannot open the configured voice STT endpoint";
       return false;
     }
@@ -2326,7 +2455,7 @@ static bool speakText(const String& text, String& error) {
   HTTPClient http;
   const String url = voiceUrl("/api/tts");
   if (!http.begin(client, url)) {
-    Serial.println("TTS HTTP begin failed for: " + url);
+    Serial.println("TTS HTTP begin failed");
     error = "Cannot open the configured voice TTS endpoint";
     return false;
   }
@@ -2405,6 +2534,21 @@ static bool ensureVoiceServiceReady(bool showFailure) {
       showBlockingStatus("Voice is unavailable",
                          "Connect Wi-Fi first, then start the on-demand voice server.");
       delay(1800);
+    }
+    return false;
+  }
+
+  if (settings.aiHost.length() == 0) {
+    runtimeHealth.voiceChecked = true;
+    runtimeHealth.voiceHttpOk = false;
+    runtimeHealth.voiceTtsOk = false;
+    runtimeHealth.voiceDetail = "server not configured";
+    updateServiceStatusFromHealth();
+    if (showFailure) {
+      showBlockingStatus("Voice server not configured", "Set the local server host in Settings > Servers.");
+      delay(1800);
+      currentScreen = Screen::Home;
+      needsRedraw = true;
     }
     return false;
   }
@@ -2521,21 +2665,37 @@ static void checkLocalServices(bool showScreen) {
   updateBootFromHealth();
 
   Serial.println("--- Local service diagnostics ---");
+#ifdef CROWPANEL_ENABLE_PRIVATE_SERIAL_DIAGNOSTICS
   Serial.println("SSID: " + settings.wifiSsid);
+#endif
+#ifdef CROWPANEL_ENABLE_PRIVATE_SERIAL_DIAGNOSTICS
   Serial.println("Panel IP: " + WiFi.localIP().toString());
+#endif
+#ifdef CROWPANEL_ENABLE_PRIVATE_SERIAL_DIAGNOSTICS
   Serial.println("Gateway: " + WiFi.gatewayIP().toString());
+#endif
+#ifdef CROWPANEL_ENABLE_PRIVATE_SERIAL_DIAGNOSTICS
   Serial.println("Subnet: " + WiFi.subnetMask().toString());
+#endif
   Serial.println("RSSI: " + String(WiFi.RSSI()) + " dBm");
+#ifdef CROWPANEL_ENABLE_PRIVATE_SERIAL_DIAGNOSTICS
   Serial.println("Ollama URL: " + ollamaTagsUrl());
+#endif
   Serial.println("Ollama TCP: " + ollamaTcpDetail);
   Serial.println("Ollama tags: " + httpStatusText(tagsCode));
   if (tagsError.length() > 0) Serial.println("Ollama HTTP detail: " + tagsError);
+#ifdef CROWPANEL_ENABLE_PRIVATE_SERIAL_DIAGNOSTICS
   if (tagsPayload.length() > 0) Serial.println("Ollama payload preview: " + trimToWidth(tagsPayload, 180));
+#endif
+#ifdef CROWPANEL_ENABLE_PRIVATE_SERIAL_DIAGNOSTICS
   Serial.println("Voice URL: " + voiceUrl("/health"));
+#endif
   Serial.println("Voice TCP: " + voiceTcpDetail);
   Serial.println("Voice health: " + httpStatusText(voiceCode));
   if (voiceError.length() > 0) Serial.println("Voice HTTP detail: " + voiceError);
+#ifdef CROWPANEL_ENABLE_PRIVATE_SERIAL_DIAGNOSTICS
   if (voicePayload.length() > 0) Serial.println("Voice payload preview: " + trimToWidth(voicePayload, 180));
+#endif
   Serial.println("---------------------------------");
 
   if (showScreen) {
@@ -2673,8 +2833,11 @@ static void acceptKeyboard() {
     keyboardValue.trim();
   }
   if (keyboardTarget == KeyboardTarget::Prompt) {
+    const String prompt = keyboardValue;
+    keyboardClear();
     currentScreen = Screen::Home;
-    submitPrompt(keyboardValue);
+    needsRedraw = true;
+    submitPrompt(prompt);
     return;
   }
 
@@ -2714,6 +2877,8 @@ static void acceptKeyboard() {
   }
 
   saveSettings();
+  keyboardClear();
+  keyboardShowPassword = false;
   if (wifiChanged) {
     runtimeHealth.wifiChecked = false;
     runtimeHealth.wifiOk = false;
@@ -2739,6 +2904,21 @@ static void acceptKeyboard() {
 static void connectWiFi();
 
 static void handleKeyboardTouch(uint16_t x, uint16_t y) {
+  if (inRect(x, y, KEYBOARD_LEFT_X, 79, KEYBOARD_ARROW_W, 36)) {
+    keyboardCaret = keyboardPrevious(keyboardCaret);
+    redrawKeyboardInputField();
+    return;
+  }
+  if (inRect(x, y, KEYBOARD_RIGHT_X, 79, KEYBOARD_ARROW_W, 36)) {
+    keyboardCaret = keyboardNext(keyboardCaret);
+    redrawKeyboardInputField();
+    return;
+  }
+  if (inRect(x, y, 18, 70, KEYBOARD_LEFT_X - 18, 54)) {
+    keyboardPlaceCaret(x);
+    redrawKeyboardInputField();
+    return;
+  }
   const int rowY[] = {140, 188, 236, 284};
   for (uint8_t r = 0; r < 4; ++r) {
     const String row = keyboardRow(r);
@@ -2750,7 +2930,7 @@ static void handleKeyboardTouch(uint16_t x, uint16_t y) {
     for (uint8_t i = 0; i < keys; ++i) {
       const int keyX = x0 + i * (keyW + gap);
       if (inRect(x, y, keyX, rowY[r], keyW, 40)) {
-        keyboardValue += row[i];
+        keyboardInsert(row[i]);
         redrawKeyboardInputField();
         return;
       }
@@ -2769,20 +2949,22 @@ static void handleKeyboardTouch(uint16_t x, uint16_t y) {
       keyboardShowPassword = !keyboardShowPassword;
       redrawKeyboardInputAndKeys();
     } else {
-      keyboardValue = "";
+      keyboardClear();
       redrawKeyboardInputField();
     }
   } else if (!isNumericTarget() && inRect(x, y, 506, 342, 274, 44)) {
-    keyboardValue += ' ';
+    keyboardInsert(' ');
     redrawKeyboardInputField();
   } else if (inRect(x, y, 20, 408, 230, 52)) {
-    if (keyboardValue.length() > 0) keyboardValue.remove(keyboardValue.length() - 1);
+    keyboardEraseBeforeCaret();
     redrawKeyboardInputField();
   } else if (inRect(x, y, 262, 408, 150, 52)) {
+    keyboardClear();
+    keyboardShowPassword = false;
     currentScreen = keyboardTarget == KeyboardTarget::Prompt ? Screen::Home : Screen::Settings;
     needsRedraw = true;
   } else if (inRect(x, y, 424, 408, 150, 52)) {
-    keyboardValue = "";
+    keyboardClear();
     redrawKeyboardInputField();
   } else if (inRect(x, y, 586, 408, 194, 52)) {
     acceptKeyboard();
@@ -2992,10 +3174,18 @@ static void connectWiFi() {
 
     Serial.println();
     Serial.println("Wi-Fi connected");
+#ifdef CROWPANEL_ENABLE_PRIVATE_SERIAL_DIAGNOSTICS
     Serial.println("SSID: " + settings.wifiSsid);
+#endif
+#ifdef CROWPANEL_ENABLE_PRIVATE_SERIAL_DIAGNOSTICS
     Serial.println("Panel IP: " + WiFi.localIP().toString());
+#endif
+#ifdef CROWPANEL_ENABLE_PRIVATE_SERIAL_DIAGNOSTICS
     Serial.println("Gateway: " + WiFi.gatewayIP().toString());
+#endif
+#ifdef CROWPANEL_ENABLE_PRIVATE_SERIAL_DIAGNOSTICS
     Serial.println("Subnet: " + WiFi.subnetMask().toString());
+#endif
     Serial.println("RSSI: " + String(WiFi.RSSI()) + " dBm");
 
     drawStartupDashboard("Private network connected",

@@ -38,18 +38,18 @@ Voice port       8080
 
 Enter only a host or IP in **Server host**. Select the model and reply language under **Settings > Assistant**.
 
-Correct:
+Example (replace the documentation-only address with your own LAN IP):
 
 ```text
-192.168.1.100
+192.0.2.10
 ```
 
 Incorrect:
 
 ```text
-http://192.168.1.100
-192.168.1.100:11434
-http://192.168.1.100:11434/api/generate
+http://192.0.2.10
+192.0.2.10:11434
+http://192.0.2.10:11434/api/generate
 ```
 
 ## 3. Confirm the on-demand Voice server
@@ -96,4 +96,4 @@ Keep the Windows network profile set to Private for a trusted home LAN. Restrict
 
 ## 6. Read panel diagnostics
 
-Home intentionally hides addresses. Detailed values are available only under **Settings** and in Serial Monitor at `115200` baud.
+Home intentionally hides addresses. Detailed values are available only under **Settings**; private Serial diagnostics are disabled by default.

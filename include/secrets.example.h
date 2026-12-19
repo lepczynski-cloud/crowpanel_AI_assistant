@@ -9,7 +9,7 @@
 #define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
 
 // Default values used on first boot. They can be changed later from the touch UI.
-#define DEFAULT_AI_HOST "192.168.1.100"
+#define DEFAULT_AI_HOST ""
 #define DEFAULT_OLLAMA_PORT 11434
 #define DEFAULT_VOICE_PORT 8080
 #define DEFAULT_OLLAMA_MODEL "smollm2:latest"

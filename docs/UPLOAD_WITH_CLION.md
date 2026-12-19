@@ -18,7 +18,7 @@ This repository is a PlatformIO project and can be opened directly in CLion.
 
 ## First-boot defaults
 
-Copy:
+If you prefer compile-time first-boot defaults, optionally copy:
 
 ```text
 include/secrets.example.h
@@ -35,20 +35,11 @@ Set initial values:
 ```cpp
 #define WIFI_SSID "YOUR_WIFI_NAME"
 #define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
-#define DEFAULT_AI_HOST "192.168.1.100"
+#define DEFAULT_AI_HOST ""  // Enter your server in Settings
 #define DEFAULT_OLLAMA_MODEL "smollm2:latest"
 ```
 
 `include/secrets.h` is ignored by Git. Starting with 0.5.0, the SSID and password are only first-boot defaults. Wi-Fi, server host, both ports, model, language, and TTS can all be changed from the Wi-Fi, Servers, and Assistant tabs and are stored in ESP32 NVS.
-
-## Display-only test
-
-Use this target only when validating a new board or diagnosing a black screen:
-
-```bash
-pio run -e crowpanel_v12_display_test -t upload
-pio device monitor -b 115200
-```
 
 ## Main assistant
 
