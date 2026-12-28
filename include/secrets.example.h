@@ -1,15 +1,23 @@
 #pragma once
 
-// Copy this file to include/secrets.h and adjust the values.
-// include/secrets.h is ignored by git so private Wi-Fi credentials are not committed.
+// Copy this file to include/secrets.h and adjust only the values you need.
+// include/secrets.h is ignored by git so private Wi-Fi and API credentials
+// are not committed.
 
-// These credentials are first-boot defaults only. They can be edited later
-// on the touchscreen under Settings > Wi-Fi and are stored in ESP32 NVS.
+// First-boot defaults. They can later be edited on the touchscreen and are
+// stored in ESP32 NVS.
 #define WIFI_SSID "YOUR_WIFI_NAME"
 #define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
 
-// Default values used on first boot. They can be changed later from the touch UI.
+// LocalAI runs on another machine on the same trusted LAN.
+// Enter only a private IP address or LAN hostname, without http:// or a path.
 #define DEFAULT_AI_HOST ""
-#define DEFAULT_OLLAMA_PORT 11434
-#define DEFAULT_VOICE_PORT 8080
-#define DEFAULT_OLLAMA_MODEL "smollm2:latest"
+#define DEFAULT_LOCALAI_PORT 8080
+#define DEFAULT_LOCALAI_API_KEY ""
+
+// These IDs must match models installed in LocalAI.
+#define DEFAULT_CHAT_MODEL "gemma-4-e2b-it-qat-q4_0"
+#define DEFAULT_STT_MODEL "whisper-1"
+#define DEFAULT_TTS_MODEL "pocket-tts"
+#define DEFAULT_TTS_VOICE "alba"
+#define DEFAULT_RESPONSE_LANGUAGE "English"

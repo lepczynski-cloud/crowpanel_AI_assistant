@@ -8,12 +8,14 @@
 #include <driver/gpio.h>
 #include <esp_heap_caps.h>
 #include <esp_idf_version.h>
+#include <esp_system.h>
 #include <cstring>
 #include <cmath>
 
 #include "DefaultConfig.h"
 #include "BoardConfig.h"
 #include "CrowPanelDisplay.h"
+#include "generated_version.h"
 
 static CrowPanelDisplay panel;
 // Draw directly into the panel's retained RGB framebuffer. v0.5.0 rendered
@@ -24,7 +26,7 @@ static CrowPanelDisplay& gfx = panel;
 static Preferences preferences;
 
 static constexpr const char* APP_NAME = "Local Desk AI";
-static constexpr const char* APP_VERSION = "0.5.9";
+static constexpr const char* APP_VERSION = LOCAL_DESK_AI_VERSION;
 static constexpr const char* PROJECT_OWNER = "lepczynski-cloud";
 static constexpr const char* PROJECT_URL = "github.com/lepczynski-cloud/crowpanel_AI_assistant";
 
@@ -54,8 +56,9 @@ static constexpr i2s_port_t SPEAKER_I2S_PORT = I2S_NUM_1;
 static constexpr size_t WAV_HEADER_BYTES = 44;
 static constexpr uint32_t AI_TIMEOUT_MS = 60000;
 static constexpr uint16_t TOUCH_DEBOUNCE_MS = 180;
-static constexpr uint32_t HEALTH_OLLAMA_TIMEOUT_MS = 6500;
-static constexpr uint32_t HEALTH_VOICE_TIMEOUT_MS = 3500;
+static constexpr uint32_t HEALTH_LOCALAI_TIMEOUT_MS = 6500;
+static constexpr size_t MAX_MODELS_RESPONSE_BYTES = 64U * 1024U;
+static constexpr size_t MAX_TTS_WAV_BYTES = 2U * 1024U * 1024U;
 static constexpr uint16_t MIC_WARMUP_MS = 260;
 static constexpr uint16_t MIC_POST_TONE_SETTLE_MS = 120;
 
@@ -63,9 +66,12 @@ struct AppSettings {
   String wifiSsid;
   String wifiPassword;
   String aiHost;
-  uint16_t ollamaPort;
-  uint16_t voicePort;
-  String model;
+  uint16_t localAiPort;
+  String apiKey;
+  String chatModel;
+  String sttModel;
+  String ttsModel;
+  String ttsVoice;
   String responseLanguage;
   bool ttsEnabled;
 };
@@ -124,15 +130,19 @@ enum class KeyboardTarget : uint8_t {
   WifiSsid,
   WifiPassword,
   Host,
-  OllamaPort,
-  VoicePort,
-  Model
+  LocalAiPort,
+  ApiKey,
+  ChatModel,
+  SttModel,
+  TtsModel,
+  TtsVoice
 };
 
 enum class SettingsSection : uint8_t {
   Wifi,
-  Servers,
-  Assistant
+  Server,
+  Models,
+  Voice
 };
 
 enum class ServiceState : uint8_t {
@@ -146,14 +156,15 @@ enum class ServiceState : uint8_t {
 struct RuntimeHealth {
   bool wifiChecked = false;
   bool wifiOk = false;
-  bool ollamaChecked = false;
-  bool ollamaHttpOk = false;
+  bool localAiChecked = false;
+  bool localAiHttpOk = false;
+  bool chatModelReady = false;
   bool voiceChecked = false;
-  bool voiceHttpOk = false;  // STT readiness; TTS is tracked separately.
+  bool voiceHttpOk = false;  // Configured STT model is listed by LocalAI.
   bool voiceTtsChecked = false;
-  bool voiceTtsOk = false;
+  bool voiceTtsOk = false;  // Configured TTS model is listed by LocalAI.
   String wifiDetail = "not checked";
-  String ollamaDetail = "not checked";
+  String localAiDetail = "not checked";
   String voiceDetail = "optional";
 };
 
@@ -175,10 +186,10 @@ static String lastAnswer;
 static String serviceStatus = "Starting local-only assistant";
 static ServiceState bootDisplayState = ServiceState::Ok;
 static ServiceState bootWifiState = ServiceState::Unknown;
-static ServiceState bootOllamaState = ServiceState::Unknown;
+static ServiceState bootLocalAiState = ServiceState::Unknown;
 static ServiceState bootVoiceState = ServiceState::Optional;
 static String bootWifiDetail = "not connected";
-static String bootOllamaDetail = "not tested";
+static String bootLocalAiDetail = "not tested";
 static String bootVoiceDetail = "optional";
 static RuntimeHealth runtimeHealth;
 static bool needsRedraw = true;
@@ -242,10 +253,12 @@ static size_t keyboardPrevious(size_t pos) {
   return pos;
 }
 
-// Render only the selected range. A masked password uses one star per
+// Render only the selected range. A masked secret uses one star per
 // character, not per UTF-8 byte; caret positions remain in the original text.
 static String keyboardDisplayRange(size_t start, size_t end) {
-  if (keyboardTarget != KeyboardTarget::WifiPassword || keyboardShowPassword) {
+  const bool secretTarget = keyboardTarget == KeyboardTarget::WifiPassword ||
+                            keyboardTarget == KeyboardTarget::ApiKey;
+  if (!secretTarget || keyboardShowPassword) {
     return keyboardValue.substring(start, end);
   }
   String masked;
@@ -259,9 +272,12 @@ static size_t keyboardMaxBytes() {
     case KeyboardTarget::WifiSsid: return 32;
     case KeyboardTarget::WifiPassword: return 64;
     case KeyboardTarget::Host: return 253;
-    case KeyboardTarget::OllamaPort:
-    case KeyboardTarget::VoicePort: return 5;
-    case KeyboardTarget::Model: return 256;
+    case KeyboardTarget::LocalAiPort: return 5;
+    case KeyboardTarget::ApiKey: return 256;
+    case KeyboardTarget::ChatModel:
+    case KeyboardTarget::SttModel:
+    case KeyboardTarget::TtsModel:
+    case KeyboardTarget::TtsVoice: return 256;
     case KeyboardTarget::Prompt: return 2048;
   }
   return 2048;
@@ -800,27 +816,27 @@ static String publicWifiDetail() {
   return "Waiting for network";
 }
 
-static String publicOllamaDetail() {
-  if (bootOllamaState == ServiceState::Ok) return "Local model ready";
-  if (bootOllamaState == ServiceState::Checking) return "Checking local model";
-  if (bootOllamaState == ServiceState::Failed) return "Check Settings";
-  return "Waiting for service";
+static String publicLocalAiDetail() {
+  if (bootLocalAiState == ServiceState::Ok) return "Chat model ready";
+  if (bootLocalAiState == ServiceState::Checking) return "Checking LocalAI";
+  if (bootLocalAiState == ServiceState::Failed) return "Check server or model";
+  return "Waiting for LocalAI";
 }
 
 static String publicVoiceDetail() {
-  if (bootVoiceState == ServiceState::Ok) return "Speech service ready";
-  if (bootVoiceState == ServiceState::Checking) return "Checking speech service";
-  return "Optional when needed";
+  if (bootVoiceState == ServiceState::Ok) return "Speech model ready";
+  if (bootVoiceState == ServiceState::Checking) return "Checking speech model";
+  return "Optional: configure STT";
 }
 
 static void drawStartupStatusCards(bool force) {
   const int16_t xs[4] = {36, 222, 408, 594};
   const int16_t widths[4] = {176, 176, 176, 170};
-  const char* titles[4] = {"Display", "Wi-Fi", "Ollama", "Voice"};
+  const char* titles[4] = {"Display", "Wi-Fi", "LocalAI", "Voice"};
   const ServiceState states[4] = {
-      bootDisplayState, bootWifiState, bootOllamaState, bootVoiceState};
+      bootDisplayState, bootWifiState, bootLocalAiState, bootVoiceState};
   const String details[4] = {
-      "Hardware baseline", publicWifiDetail(), publicOllamaDetail(), publicVoiceDetail()};
+      "Hardware baseline", publicWifiDetail(), publicLocalAiDetail(), publicVoiceDetail()};
 
   for (uint8_t i = 0; i < 4; ++i) {
     if (!force && startupStatusCacheValid[i] &&
@@ -982,16 +998,12 @@ static String localAddressText() {
   return WiFi.localIP().toString() + " / RSSI " + String(WiFi.RSSI()) + " dBm";
 }
 
-static String ollamaUrl() {
-  return "http://" + settings.aiHost + ":" + String(settings.ollamaPort) + "/api/generate";
+static String localAiBaseUrl() {
+  return "http://" + settings.aiHost + ":" + String(settings.localAiPort);
 }
 
-static String ollamaTagsUrl() {
-  return "http://" + settings.aiHost + ":" + String(settings.ollamaPort) + "/api/tags";
-}
-
-static String voiceUrl(const char* path) {
-  return "http://" + settings.aiHost + ":" + String(settings.voicePort) + String(path);
+static String localAiUrl(const char* path) {
+  return localAiBaseUrl() + String(path);
 }
 
 static String normalizeHostInput(String host) {
@@ -1008,7 +1020,7 @@ static String normalizeHostInput(String host) {
     host = host.substring(0, slash);
   }
 
-  // The UI stores the host and port separately. Strip a pasted :11434 value.
+  // The UI stores the host and port separately. Strip a pasted :port value.
   const int colon = host.indexOf(':');
   if (colon > 0) {
     host = host.substring(0, colon);
@@ -1082,7 +1094,8 @@ static bool rawTcpConnect(const String& host, uint16_t port, uint32_t timeoutMs,
   return false;
 }
 
-static int httpGetCode(const String& url, uint32_t timeoutMs, String& payload, String& error) {
+static int localAiGetCode(const String& url, uint32_t timeoutMs,
+                          String& payload, String& error) {
   if (WiFi.status() != WL_CONNECTED) {
     error = "Wi-Fi disconnected";
     return HTTPC_ERROR_NOT_CONNECTED;
@@ -1090,15 +1103,29 @@ static int httpGetCode(const String& url, uint32_t timeoutMs, String& payload, S
 
   WiFiClient client;
   HTTPClient http;
+  http.setConnectTimeout(timeoutMs);
   if (!http.begin(client, url)) {
     error = "begin failed";
     return HTTPC_ERROR_NO_HTTP_SERVER;
   }
   http.setTimeout(timeoutMs);
   http.setReuse(false);
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+  http.addHeader("Accept", "application/json");
+  http.addHeader("Connection", "close");
+  if (settings.apiKey.length() > 0) {
+    http.addHeader("Authorization", "Bearer " + settings.apiKey);
+  }
+
   const int code = http.GET();
   if (code > 0) {
     payload = http.getString();
+    if (payload.length() > MAX_MODELS_RESPONSE_BYTES) {
+      error = "response exceeded 64 KiB";
+      payload = "";
+      http.end();
+      return HTTPC_ERROR_TOO_LESS_RAM;
+    }
   } else {
     error = httpStatusText(code);
   }
@@ -1111,13 +1138,20 @@ static void loadSettings() {
   const bool hadWifiSsid = preferences.isKey("wifi_ssid");
   const bool hadWifiPassword = preferences.isKey("wifi_pw");
   const bool hadLanguage = preferences.isKey("language");
+  const bool hadChatModel = preferences.isKey("chat_model");
 
   settings.wifiSsid = preferences.getString("wifi_ssid", WIFI_SSID);
   settings.wifiPassword = preferences.getString("wifi_pw", WIFI_PASSWORD);
   settings.aiHost = normalizeHostInput(preferences.getString("host", DEFAULT_AI_HOST));
-  settings.ollamaPort = preferences.getUShort("ollama", DEFAULT_OLLAMA_PORT);
-  settings.voicePort = preferences.getUShort("voice", DEFAULT_VOICE_PORT);
-  settings.model = preferences.getString("model", DEFAULT_OLLAMA_MODEL);
+  settings.localAiPort = preferences.getUShort("localai", DEFAULT_LOCALAI_PORT);
+  settings.apiKey = preferences.getString("api_key", DEFAULT_LOCALAI_API_KEY);
+
+  // v0.5.x stored an Ollama-specific model identifier under "model".
+  // Do not migrate it automatically because LocalAI model IDs can differ.
+  settings.chatModel = preferences.getString("chat_model", DEFAULT_CHAT_MODEL);
+  settings.sttModel = preferences.getString("stt_model", DEFAULT_STT_MODEL);
+  settings.ttsModel = preferences.getString("tts_model", DEFAULT_TTS_MODEL);
+  settings.ttsVoice = preferences.getString("tts_voice", DEFAULT_TTS_VOICE);
   settings.responseLanguage = preferences.getString("language", DEFAULT_RESPONSE_LANGUAGE);
   settings.ttsEnabled = preferences.getBool("tts", false);
   preferences.end();
@@ -1128,22 +1162,19 @@ static void loadSettings() {
     settings.responseLanguage = DEFAULT_RESPONSE_LANGUAGE;
   }
 
-  // v0.4.x did not persist Wi-Fi or reply-language settings. Store real
-  // compile-time credentials once during migration so later uploads do not
-  // silently replace them. Never commit the placeholder SSID to NVS: this
-  // leaves a clean device free to accept a future secrets.h default or the
-  // touchscreen configuration without requiring a flash erase.
   const bool hasCompileTimeWifi = settings.wifiSsid.length() > 0 &&
                                   settings.wifiSsid != "YOUR_WIFI_NAME";
   const bool hasCompileTimePassword = settings.wifiPassword != "YOUR_WIFI_PASSWORD";
   const bool shouldStoreWifiSsid = !hadWifiSsid && hasCompileTimeWifi;
   const bool shouldStoreWifiPassword = !hadWifiPassword && hasCompileTimeWifi &&
                                        hasCompileTimePassword;
-  if (shouldStoreWifiSsid || shouldStoreWifiPassword || !hadLanguage) {
+  if (shouldStoreWifiSsid || shouldStoreWifiPassword || !hadLanguage ||
+      !hadChatModel) {
     preferences.begin("assistant", false);
     if (shouldStoreWifiSsid) preferences.putString("wifi_ssid", settings.wifiSsid);
     if (shouldStoreWifiPassword) preferences.putString("wifi_pw", settings.wifiPassword);
     if (!hadLanguage) preferences.putString("language", settings.responseLanguage);
+    if (!hadChatModel) preferences.putString("chat_model", settings.chatModel);
     preferences.end();
   }
 }
@@ -1154,9 +1185,12 @@ static void saveSettings() {
   preferences.putString("wifi_ssid", settings.wifiSsid);
   preferences.putString("wifi_pw", settings.wifiPassword);
   preferences.putString("host", settings.aiHost);
-  preferences.putUShort("ollama", settings.ollamaPort);
-  preferences.putUShort("voice", settings.voicePort);
-  preferences.putString("model", settings.model);
+  preferences.putUShort("localai", settings.localAiPort);
+  preferences.putString("api_key", settings.apiKey);
+  preferences.putString("chat_model", settings.chatModel);
+  preferences.putString("stt_model", settings.sttModel);
+  preferences.putString("tts_model", settings.ttsModel);
+  preferences.putString("tts_voice", settings.ttsVoice);
   preferences.putString("language", settings.responseLanguage);
   preferences.putBool("tts", settings.ttsEnabled);
   preferences.end();
@@ -1173,26 +1207,32 @@ static ServiceState stateFromHealth(bool checked, bool ok, bool optional = false
 }
 
 static bool coreReady() {
-  return runtimeHealth.wifiOk && runtimeHealth.ollamaHttpOk;
+  return runtimeHealth.wifiOk && runtimeHealth.localAiHttpOk &&
+         runtimeHealth.chatModelReady;
 }
 
 static void updateBootFromHealth() {
   bootWifiState = stateFromHealth(runtimeHealth.wifiChecked, runtimeHealth.wifiOk);
-  bootOllamaState = stateFromHealth(runtimeHealth.ollamaChecked, runtimeHealth.ollamaHttpOk);
-  bootVoiceState = stateFromHealth(runtimeHealth.voiceChecked, runtimeHealth.voiceHttpOk, true);
+  bootLocalAiState = stateFromHealth(
+      runtimeHealth.localAiChecked,
+      runtimeHealth.localAiHttpOk && runtimeHealth.chatModelReady);
+  bootVoiceState = stateFromHealth(runtimeHealth.voiceChecked,
+                                   runtimeHealth.voiceHttpOk, true);
   bootWifiDetail = runtimeHealth.wifiDetail;
-  bootOllamaDetail = runtimeHealth.ollamaDetail;
+  bootLocalAiDetail = runtimeHealth.localAiDetail;
   bootVoiceDetail = runtimeHealth.voiceDetail;
 }
 
 static void updateServiceStatusFromHealth() {
   updateBootFromHealth();
   if (coreReady() && runtimeHealth.voiceHttpOk) {
-    serviceStatus = "Ready. Local Ollama and the local voice server are online.";
+    serviceStatus = "Ready. LocalAI chat and speech recognition are available.";
   } else if (coreReady()) {
-    serviceStatus = "Ready for Type and Quick. Voice server is optional and currently offline.";
+    serviceStatus = "Ready for Type and Quick. Configure an STT model for Voice.";
+  } else if (runtimeHealth.localAiHttpOk) {
+    serviceStatus = "LocalAI is online, but the configured chat model is not listed.";
   } else if (runtimeHealth.wifiOk) {
-    serviceStatus = "Wi-Fi is online, but local Ollama is not reachable yet.";
+    serviceStatus = "Wi-Fi is online, but LocalAI is not reachable yet.";
   } else {
     serviceStatus = "Wi-Fi is offline. Open Settings > Wi-Fi to review the saved network.";
   }
@@ -1247,7 +1287,7 @@ static void drawVoiceModule(int16_t x, int16_t y, int16_t w, int16_t h,
 
   useUiFont(UiFont::Micro);
   gfx.setTextColor(COLOR_MUTED, fill);
-  const String hint = state == ServiceState::Ok ? "Tap Voice to speak" : "Start the local speech server";
+  const String hint = state == ServiceState::Ok ? "Tap Voice to speak" : "Select an STT model";
   gfx.setCursor(x + (w - gfx.textWidth(hint)) / 2, y + h - 25);
   gfx.print(hint);
 }
@@ -1274,7 +1314,7 @@ static void drawHome() {
   drawTopBar(APP_NAME);
 
   drawStatusPill(18, 74, 244, "Wi-Fi", bootWifiState, publicWifiDetail());
-  drawStatusPill(278, 74, 244, "Ollama", bootOllamaState, publicOllamaDetail());
+  drawStatusPill(278, 74, 244, "LocalAI", bootLocalAiState, publicLocalAiDetail());
   drawStatusPill(538, 74, 244, "Voice", bootVoiceState, publicVoiceDetail());
 
   const uint16_t mainAccent = coreReady() ? COLOR_SUCCESS : COLOR_WARNING;
@@ -1292,8 +1332,8 @@ static void drawHome() {
     gfx.print(coreReady() ? "Good to see you." : "The interface is ready.");
 
     const String welcome = coreReady()
-        ? "Your local model is online. Ask by touch, choose a quick prompt, or use local voice input whenever the optional speech server is running."
-        : "The display is ready, but the local model still needs attention. Open Settings and run Health to check the private network services.";
+        ? "Your shared LocalAI backend is online. Ask by touch, choose a quick prompt, or use Voice when the configured STT model is available."
+        : "The display is ready, but LocalAI or the configured chat model still needs attention. Open Settings and run Health.";
     drawWrappedText(welcome, 50, 230, 458, 4, COLOR_MUTED, 2, COLOR_CARD);
 
     drawVoiceModule(548, 154, 202, 216, bootVoiceState, COLOR_CARD);
@@ -1378,8 +1418,8 @@ static void showBlockingStatus(const String& title, const String& detail = "") {
 
 static constexpr int16_t SETTINGS_TAB_Y = 72;
 static constexpr int16_t SETTINGS_TAB_H = 48;
-static constexpr int16_t SETTINGS_TAB_X[] = {24, 282, 540};
-static constexpr int16_t SETTINGS_TAB_W = 236;
+static constexpr int16_t SETTINGS_TAB_X[] = {24, 214, 404, 594};
+static constexpr int16_t SETTINGS_TAB_W = 182;
 static constexpr int16_t SETTINGS_CONTENT_X = 24;
 static constexpr int16_t SETTINGS_CONTENT_Y = 130;
 static constexpr int16_t SETTINGS_CONTENT_W = 752;
@@ -1412,8 +1452,9 @@ static void drawSettingsRow(int16_t y, const String& label, const String& value,
 static const char* settingsSectionLabel(SettingsSection section) {
   switch (section) {
     case SettingsSection::Wifi: return "Wi-Fi";
-    case SettingsSection::Servers: return "Servers";
-    case SettingsSection::Assistant: return "Assistant";
+    case SettingsSection::Server: return "Server";
+    case SettingsSection::Models: return "Models";
+    case SettingsSection::Voice: return "Voice";
     default: return "Settings";
   }
 }
@@ -1438,8 +1479,9 @@ static void drawSettingsTab(uint8_t index, SettingsSection section) {
 
 static void drawSettingsTabs() {
   drawSettingsTab(0, SettingsSection::Wifi);
-  drawSettingsTab(1, SettingsSection::Servers);
-  drawSettingsTab(2, SettingsSection::Assistant);
+  drawSettingsTab(1, SettingsSection::Server);
+  drawSettingsTab(2, SettingsSection::Models);
+  drawSettingsTab(3, SettingsSection::Voice);
 }
 
 static void drawLanguageSelector(int16_t y) {
@@ -1509,8 +1551,15 @@ static void drawSpokenReplySelector(int16_t y) {
 }
 
 static String localServicesSummary() {
-  return String("AI ") + serviceLabel(bootOllamaState) +
-         "  /  Voice " + serviceLabel(bootVoiceState);
+  const String api = runtimeHealth.localAiHttpOk ? "API OK" : "API check";
+  const String chat = runtimeHealth.chatModelReady ? "chat OK" : "chat missing";
+  return api + " / " + chat;
+}
+
+static String modelServicesSummary() {
+  return String("Chat ") + (runtimeHealth.chatModelReady ? "OK" : "missing") +
+         " / STT " + (runtimeHealth.voiceHttpOk ? "OK" : "missing") +
+         " / TTS " + (runtimeHealth.voiceTtsOk ? "OK" : "optional");
 }
 
 static void drawSettingsContent() {
@@ -1527,14 +1576,22 @@ static void drawSettingsContent() {
                     "Reconnect", UiIcon::Health);
     drawSettingsRow(SETTINGS_ROW_Y[3], "Panel address", localAddressText(),
                     "", UiIcon::Info, false);
-  } else if (settingsSection == SettingsSection::Servers) {
-    drawSettingsRow(SETTINGS_ROW_Y[0], "Server host", settings.aiHost.length() ? settings.aiHost : String("Not set"));
-    drawSettingsRow(SETTINGS_ROW_Y[1], "Local AI port", String(settings.ollamaPort));
-    drawSettingsRow(SETTINGS_ROW_Y[2], "Voice port", String(settings.voicePort));
+  } else if (settingsSection == SettingsSection::Server) {
+    drawSettingsRow(SETTINGS_ROW_Y[0], "LocalAI host",
+                    settings.aiHost.length() ? settings.aiHost : String("Not set"));
+    drawSettingsRow(SETTINGS_ROW_Y[1], "LocalAI port", String(settings.localAiPort));
+    drawSettingsRow(SETTINGS_ROW_Y[2], "API key", maskedPassword(settings.apiKey));
     drawSettingsRow(SETTINGS_ROW_Y[3], "Service state", localServicesSummary(),
                     "", UiIcon::Info, false);
+  } else if (settingsSection == SettingsSection::Models) {
+    drawSettingsRow(SETTINGS_ROW_Y[0], "Chat model", settings.chatModel);
+    drawSettingsRow(SETTINGS_ROW_Y[1], "STT model", settings.sttModel);
+    drawSettingsRow(SETTINGS_ROW_Y[2], "TTS model", settings.ttsModel);
+    drawSettingsRow(SETTINGS_ROW_Y[3], "Model state", modelServicesSummary(),
+                    "", UiIcon::Info, false);
   } else {
-    drawSettingsRow(SETTINGS_ROW_Y[0], "Ollama model", settings.model);
+    drawSettingsRow(SETTINGS_ROW_Y[0], "TTS voice (optional)",
+                    settings.ttsVoice.length() ? settings.ttsVoice : String("Model default"));
     drawLanguageSelector(SETTINGS_ROW_Y[1]);
     drawSpokenReplySelector(SETTINGS_ROW_Y[2]);
     drawSettingsRow(SETTINGS_ROW_Y[3], "Microphone profile", microphoneModeText(),
@@ -1563,7 +1620,7 @@ static void redrawSettingsWorkspace() {
 
 static void redrawLanguageChoice() {
   if (currentScreen != Screen::Settings ||
-      settingsSection != SettingsSection::Assistant) return;
+      settingsSection != SettingsSection::Voice) return;
   gfx.startWrite();
   drawLanguageSelector(SETTINGS_ROW_Y[1]);
   gfx.endWrite();
@@ -1573,7 +1630,7 @@ static void redrawLanguageChoice() {
 
 static void redrawSpokenReplyChoice() {
   if (currentScreen != Screen::Settings ||
-      settingsSection != SettingsSection::Assistant) return;
+      settingsSection != SettingsSection::Voice) return;
   gfx.startWrite();
   drawSpokenReplySelector(SETTINGS_ROW_Y[2]);
   gfx.endWrite();
@@ -1616,7 +1673,7 @@ static void drawQuickPrompts() {
              COLOR_BORDER, COLOR_TEXT, 2, UiIcon::Spark);
 
   drawGlassPanel(30, 356, 520, 82, COLOR_CARD, COLOR_HUD_BLUE, 28, COLOR_BG);
-  drawWrappedText("Each prompt stays on your LAN and is sent directly to the configured local Ollama model.",
+  drawWrappedText("Each prompt stays on your LAN and is sent to the configured model through LocalAI.",
                   52, 379, 476, 2, COLOR_MUTED, 1, COLOR_CARD);
   drawButton(590, 402, 178, 54, "Back", COLOR_CARD_SOFT, COLOR_BORDER,
              COLOR_TEXT, 2, UiIcon::Back);
@@ -1625,12 +1682,12 @@ static void drawQuickPrompts() {
 }
 
 static bool isNumericTarget() {
-  return keyboardTarget == KeyboardTarget::OllamaPort ||
-         keyboardTarget == KeyboardTarget::VoicePort;
+  return keyboardTarget == KeyboardTarget::LocalAiPort;
 }
 
 static bool isPasswordTarget() {
-  return keyboardTarget == KeyboardTarget::WifiPassword;
+  return keyboardTarget == KeyboardTarget::WifiPassword ||
+         keyboardTarget == KeyboardTarget::ApiKey;
 }
 
 static String keyboardRow(uint8_t row) {
@@ -1829,7 +1886,7 @@ static void drawAbout() {
   gfx.print(String("Version ") + APP_VERSION + "  /  Created by " + PROJECT_OWNER);
 
   drawWrappedText(
-      "A fully local desk assistant: touch and quick prompts go to Ollama on your own network. Optional voice input uses the included local Whisper server, while replies remain on screen or use local Piper TTS.",
+      "A fully local desk assistant: touch, speech recognition and optional spoken replies use one LocalAI API on your own network. The models run on the server, not on this ESP32.",
       68, 178, 662, 4, COLOR_TEXT, 1, COLOR_CARD);
 
   drawGlassPanel(68, 286, 316, 74, COLOR_CARD_SOFT, COLOR_SUCCESS, 28, COLOR_CARD);
@@ -2284,37 +2341,50 @@ static bool playWavStream(Stream& stream, String& error) {
   return true;
 }
 
-static bool ollamaGenerate(const String& prompt, String& answer, String& error) {
+static bool localAiGenerate(const String& prompt, String& answer, String& error) {
   if (WiFi.status() != WL_CONNECTED) {
     error = "Wi-Fi is not connected";
     return false;
   }
-
   if (settings.aiHost.length() == 0) {
-    error = "Configure the server host in Settings";
+    error = "Configure the LocalAI host in Settings";
+    return false;
+  }
+  if (settings.chatModel.length() == 0) {
+    error = "Configure a chat model in Settings";
     return false;
   }
 
   WiFiClient client;
   HTTPClient http;
-  const String url = ollamaUrl();
-  if (!http.begin(client, url)) {
-    Serial.println("HTTP begin failed");
-    error = "Cannot open the configured local endpoint";
+  if (!http.begin(client, localAiUrl("/v1/chat/completions"))) {
+    error = "Cannot prepare the LocalAI chat request";
     return false;
   }
+  http.setConnectTimeout(7000);
   http.setTimeout(AI_TIMEOUT_MS);
   http.setReuse(false);
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
   http.addHeader("Content-Type", "application/json");
+  http.addHeader("Accept", "application/json");
+  http.addHeader("Connection", "close");
+  if (settings.apiKey.length() > 0) {
+    http.addHeader("Authorization", "Bearer " + settings.apiKey);
+  }
 
-  DynamicJsonDocument request(1536 + prompt.length() + settings.model.length());
-  request["model"] = settings.model;
-  request["prompt"] = prompt;
-  request["system"] = responseSystemPrompt();
+  DynamicJsonDocument request(2304 + prompt.length() +
+                              settings.chatModel.length());
+  request["model"] = settings.chatModel;
   request["stream"] = false;
-  JsonObject options = request.createNestedObject("options");
-  options["temperature"] = 0.6;
-  options["num_predict"] = 180;
+  request["temperature"] = 0.6;
+  request["max_tokens"] = 180;
+  JsonArray messages = request.createNestedArray("messages");
+  JsonObject systemMessage = messages.createNestedObject();
+  systemMessage["role"] = "system";
+  systemMessage["content"] = responseSystemPrompt();
+  JsonObject userMessage = messages.createNestedObject();
+  userMessage["role"] = "user";
+  userMessage["content"] = prompt;
   if (request.overflowed()) {
     http.end();
     error = "Not enough memory to prepare the request";
@@ -2323,119 +2393,236 @@ static bool ollamaGenerate(const String& prompt, String& answer, String& error) 
 
   String body;
   serializeJson(request, body);
-
   const int code = http.POST(body);
   if (code <= 0) {
     String tcpDetail;
-    rawTcpConnect(settings.aiHost, settings.ollamaPort, 5000, tcpDetail);
-    Serial.println("Ollama request failed: " + httpStatusText(code) + " | TCP " + tcpDetail);
-    error = "HTTP request failed: " + httpStatusText(code) +
-            " | local TCP " + tcpDetail + ". Open Settings > Health for details.";
-    http.end();
-    return false;
-  }
-  if (code != HTTP_CODE_OK) {
-    error = "Ollama returned HTTP " + String(code);
+    rawTcpConnect(settings.aiHost, settings.localAiPort, 5000, tcpDetail);
+    error = "LocalAI request failed: " + httpStatusText(code) +
+            " | local TCP " + tcpDetail +
+            ". Open Settings > Health for details.";
     http.end();
     return false;
   }
 
   const String payload = http.getString();
   http.end();
-
-  DynamicJsonDocument response(12288);
-  DeserializationError jsonError = deserializeJson(response, payload);
-  if (jsonError) {
-    error = "Cannot parse Ollama JSON: " + String(jsonError.c_str());
+  if (code < 200 || code >= 300) {
+    error = "LocalAI chat HTTP " + String(code) + ": " +
+            trimToWidth(payload, 150);
     return false;
   }
 
-  answer = response["response"].as<String>();
+  DynamicJsonDocument response(12288);
+  const DeserializationError jsonError = deserializeJson(response, payload);
+  if (jsonError) {
+    error = "Cannot parse LocalAI chat JSON: " + String(jsonError.c_str());
+    return false;
+  }
+
+  JsonVariant content = response["choices"][0]["message"]["content"];
+  if (content.is<const char*>()) {
+    answer = String(content.as<const char*>());
+  } else if (content.is<JsonArray>()) {
+    for (JsonVariant part : content.as<JsonArray>()) {
+      const String partText = String(part["text"] | "");
+      if (partText.length() > 0) {
+        if (answer.length() > 0) answer += "\n";
+        answer += partText;
+      }
+    }
+  }
   answer.trim();
   if (answer.length() == 0) {
-    error = "Ollama returned an empty response";
+    error = "LocalAI returned an empty chat response";
     return false;
   }
   return true;
 }
 
-static bool speechToText(const AudioBuffer& audio, String& transcript, String& error,
-                         bool& serviceReachable) {
+static uint8_t* allocateRequestBuffer(size_t size) {
+  uint8_t* data = static_cast<uint8_t*>(
+      heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (data == nullptr) {
+    data = static_cast<uint8_t*>(heap_caps_malloc(size, MALLOC_CAP_8BIT));
+  }
+  return data;
+}
+
+class BoundedBufferSink final : public Stream {
+ public:
+  BoundedBufferSink(uint8_t* data, size_t capacity)
+      : data_(data), capacity_(capacity) {}
+
+  size_t write(uint8_t value) override {
+    if (size_ >= capacity_) {
+      overflowed_ = true;
+      return 0;
+    }
+    data_[size_++] = value;
+    return 1;
+  }
+
+  size_t write(const uint8_t* buffer, size_t length) override {
+    if (buffer == nullptr || length == 0) return 0;
+    const size_t remaining = capacity_ - size_;
+    const size_t accepted = length < remaining ? length : remaining;
+    if (accepted > 0) memcpy(data_ + size_, buffer, accepted);
+    size_ += accepted;
+    if (accepted != length) overflowed_ = true;
+    return accepted;
+  }
+
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+  void flush() override {}
+
+  size_t size() const { return size_; }
+  bool overflowed() const { return overflowed_; }
+
+ private:
+  uint8_t* data_;
+  size_t capacity_;
+  size_t size_ = 0;
+  bool overflowed_ = false;
+};
+
+class ReadOnlyBufferStream final : public Stream {
+ public:
+  ReadOnlyBufferStream(const uint8_t* data, size_t size)
+      : data_(data), size_(size) {}
+
+  int available() override {
+    return static_cast<int>(size_ - offset_);
+  }
+
+  int read() override {
+    return offset_ < size_ ? data_[offset_++] : -1;
+  }
+
+  int peek() override {
+    return offset_ < size_ ? data_[offset_] : -1;
+  }
+
+  void flush() override {}
+  size_t write(uint8_t) override { return 0; }
+
+ private:
+  const uint8_t* data_;
+  size_t size_;
+  size_t offset_ = 0;
+};
+
+static bool speechToText(const AudioBuffer& audio, String& transcript,
+                         String& error, bool& serviceReachable) {
   serviceReachable = false;
   if (WiFi.status() != WL_CONNECTED) {
     error = "Wi-Fi is not connected";
     return false;
   }
+  if (settings.sttModel.length() == 0) {
+    error = "Configure an STT model in Settings";
+    return false;
+  }
 
-  const String url = voiceUrl("/api/stt");
+  const String boundary = String("----LocalDeskAI") +
+                          String(esp_random(), HEX) +
+                          String(esp_random(), HEX);
+  const String fileHeader =
+      "--" + boundary +
+      "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"panel.wav\"\r\n"
+      "Content-Type: audio/wav\r\n\r\n";
+
+  String fields =
+      "\r\n--" + boundary +
+      "\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n" +
+      settings.sttModel;
+  const String language = sttLanguageCode();
+  if (language != "auto") {
+    fields += "\r\n--" + boundary +
+              "\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\n" +
+              language;
+  }
+  fields += "\r\n--" + boundary +
+            "\r\nContent-Disposition: form-data; name=\"response_format\"\r\n\r\njson" +
+            "\r\n--" + boundary + "--\r\n";
+
+  const size_t bodySize = fileHeader.length() + audio.size + fields.length();
+  uint8_t* body = allocateRequestBuffer(bodySize);
+  if (body == nullptr) {
+    error = "Not enough memory to prepare the LocalAI transcription request";
+    return false;
+  }
+  size_t offset = 0;
+  memcpy(body + offset, fileHeader.c_str(), fileHeader.length());
+  offset += fileHeader.length();
+  memcpy(body + offset, audio.data, audio.size);
+  offset += audio.size;
+  memcpy(body + offset, fields.c_str(), fields.length());
+
+  const String contentType = "multipart/form-data; boundary=" + boundary;
   String payload;
   int finalCode = 0;
-
   for (uint8_t attempt = 0; attempt < 2; ++attempt) {
     WiFiClient client;
     HTTPClient http;
-    if (!http.begin(client, url)) {
-      Serial.println("STT HTTP begin failed");
-      error = "Cannot open the configured voice STT endpoint";
-      return false;
-    }
-    // HTTPClient stores the timeout as uint16_t. Keep it at or below 65535 ms.
+    http.setConnectTimeout(7000);
     http.setTimeout(60000);
     http.setReuse(false);
-    http.addHeader("Content-Type", "audio/wav");
-    http.addHeader("X-Audio-Sample-Rate", String(AUDIO_SAMPLE_RATE));
-    http.addHeader("X-Audio-Peak", String(lastAudioStats.peak));
-    http.addHeader("X-Audio-Mean-Abs", String(lastAudioStats.meanAbs));
-    http.addHeader("X-STT-Language", sttLanguageCode());
+    http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+    if (!http.begin(client, localAiUrl("/v1/audio/transcriptions"))) {
+      free(body);
+      error = "Cannot prepare the LocalAI transcription request";
+      return false;
+    }
+    http.addHeader("Content-Type", contentType);
+    http.addHeader("Accept", "application/json");
+    http.addHeader("Connection", "close");
+    if (settings.apiKey.length() > 0) {
+      http.addHeader("Authorization", "Bearer " + settings.apiKey);
+    }
 
-    finalCode = http.POST(audio.data, audio.size);
+    finalCode = http.sendRequest("POST", body, bodySize);
     payload = finalCode > 0 ? http.getString() : "";
     http.end();
-
-    if (finalCode == HTTP_CODE_OK) break;
+    if (finalCode >= 200 && finalCode < 300) break;
     const bool temporary = finalCode <= 0 || finalCode == 500 ||
-                           finalCode == 501 || finalCode == 503;
+                           finalCode == 502 || finalCode == 503;
     if (!temporary || attempt == 1) break;
-    showBlockingStatus("Voice is warming up",
-                       "The local speech model is loading. Retrying automatically.");
+    showBlockingStatus("Speech model is warming up",
+                       "LocalAI is loading the configured STT model. Retrying automatically.");
     delay(1300);
   }
+  free(body);
 
   if (finalCode <= 0) {
-    error = "STT HTTP request failed: " + httpStatusText(finalCode);
+    error = "STT request failed: " + httpStatusText(finalCode);
     return false;
   }
-  if (finalCode != HTTP_CODE_OK) {
-    error = "STT server HTTP " + String(finalCode) + ": " + trimToWidth(payload, 150);
+  if (finalCode < 200 || finalCode >= 300) {
+    error = "LocalAI STT HTTP " + String(finalCode) + ": " +
+            trimToWidth(payload, 150);
     return false;
   }
-
-  // HTTP 200 confirms that the STT service itself is healthy even when the
-  // resulting transcript is empty. Do not incorrectly mark Voice offline for
-  // a quiet or unclear recording.
   serviceReachable = true;
 
   DynamicJsonDocument response(4096);
-  DeserializationError jsonError = deserializeJson(response, payload);
+  const DeserializationError jsonError = deserializeJson(response, payload);
   if (jsonError) {
-    error = "Cannot parse STT JSON: " + String(jsonError.c_str());
+    error = "Cannot parse LocalAI transcription JSON: " +
+            String(jsonError.c_str());
     return false;
   }
-
   transcript = response["text"].as<String>();
+  if (transcript.length() == 0) transcript = response["transcript"].as<String>();
   transcript.trim();
   if (transcript.length() == 0) {
-    String serverStats;
-    if (response.containsKey("audio")) {
-      JsonObject audioJson = response["audio"].as<JsonObject>();
-      serverStats = " server_peak=" + String(audioJson["peak"].as<int>()) +
-                    " server_rms=" + String(audioJson["rms"].as<int>()) +
-                    " duration=" + String(audioJson["duration_sec"].as<float>(), 1) + "s";
-    }
     if (lastAudioStats.peak < 250 || lastAudioStats.meanAbs < 20) {
-      error = "No speech was recognized because the recording was nearly silent. Keep S1=0/S0=0, speak after the start tone and stay close to the microphone. " + audioStatsText(lastAudioStats) + serverStats;
+      error = "No speech was recognized because the recording was nearly silent. Keep S1=0/S0=0, speak after the start tone and stay close to the microphone. " +
+              audioStatsText(lastAudioStats);
     } else {
-      error = "No speech was recognized. Try speaking for a little longer after the start tone. The server will also retry automatic language detection. " + audioStatsText(lastAudioStats) + serverStats;
+      error = "No clear speech was recognized. Try speaking for a little longer after the start tone. " +
+              audioStatsText(lastAudioStats);
     }
     return false;
   }
@@ -2443,85 +2630,147 @@ static bool speechToText(const AudioBuffer& audio, String& transcript, String& e
 }
 
 static bool speakText(const String& text, String& error) {
-  if (!settings.ttsEnabled) {
-    return true;
-  }
+  if (!settings.ttsEnabled) return true;
   if (WiFi.status() != WL_CONNECTED) {
     error = "Wi-Fi is not connected";
+    return false;
+  }
+  if (settings.ttsModel.length() == 0) {
+    error = "Configure a TTS model in Settings";
     return false;
   }
 
   WiFiClient client;
   HTTPClient http;
-  const String url = voiceUrl("/api/tts");
-  if (!http.begin(client, url)) {
-    Serial.println("TTS HTTP begin failed");
-    error = "Cannot open the configured voice TTS endpoint";
-    return false;
-  }
+  http.setConnectTimeout(7000);
   http.setTimeout(60000);
   http.setReuse(false);
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+  if (!http.begin(client, localAiUrl("/v1/audio/speech"))) {
+    error = "Cannot prepare the LocalAI speech request";
+    return false;
+  }
   http.addHeader("Content-Type", "application/json");
   http.addHeader("Accept", "audio/wav");
+  http.addHeader("Connection", "close");
+  if (settings.apiKey.length() > 0) {
+    http.addHeader("Authorization", "Bearer " + settings.apiKey);
+  }
 
-  StaticJsonDocument<1024> request;
-  request["text"] = trimToWidth(text, 700);
+  DynamicJsonDocument request(1536);
+  request["model"] = settings.ttsModel;
+  request["input"] = trimToWidth(text, 480);
+  if (settings.ttsVoice.length() > 0) {
+    request["voice"] = settings.ttsVoice;
+  }
+  const String language = sttLanguageCode();
+  if (language != "auto") {
+    request["language"] = language;
+  }
+  request["response_format"] = "wav";
   String body;
   serializeJson(request, body);
 
   const int code = http.POST(body);
   if (code <= 0) {
-    error = "TTS HTTP request failed: " + httpStatusText(code);
+    error = "TTS request failed: " + httpStatusText(code);
     http.end();
     return false;
   }
-  if (code != HTTP_CODE_OK) {
+  if (code < 200 || code >= 300) {
     const String payload = http.getString();
-    error = "TTS server HTTP " + String(code) + ": " + trimToWidth(payload, 120);
+    error = "LocalAI TTS HTTP " + String(code) + ": " +
+            trimToWidth(payload, 120);
     http.end();
     return false;
   }
 
-  WiFiClient* stream = http.getStreamPtr();
-  const bool ok = playWavStream(*stream, error);
+  const int declaredSize = http.getSize();
+  if (declaredSize == 0 ||
+      declaredSize > static_cast<int>(MAX_TTS_WAV_BYTES)) {
+    error = "LocalAI returned an invalid or oversized TTS response";
+    http.end();
+    return false;
+  }
+
+  const size_t capacity = declaredSize > 0
+      ? static_cast<size_t>(declaredSize)
+      : MAX_TTS_WAV_BYTES;
+  uint8_t* wavData = allocateRequestBuffer(capacity);
+  if (wavData == nullptr) {
+    error = "Not enough memory for the LocalAI TTS response";
+    http.end();
+    return false;
+  }
+
+  BoundedBufferSink sink(wavData, capacity);
+  const int copied = http.writeToStream(&sink);
+  const size_t received = sink.size();
   http.end();
+  if (copied < 0 || sink.overflowed() || received <= WAV_HEADER_BYTES ||
+      (declaredSize >= 0 && received != static_cast<size_t>(declaredSize))) {
+    free(wavData);
+    error = "The LocalAI TTS response is incomplete";
+    return false;
+  }
+
+  ReadOnlyBufferStream wavStream(wavData, received);
+  const bool ok = playWavStream(wavStream, error);
+  free(wavData);
   return ok;
 }
 
-static bool parseVoiceHealth(int code, const String& payload, const String& transportError) {
+static bool modelListContains(JsonArrayConst data, const String& requested) {
+  if (requested.length() == 0) return false;
+  for (JsonVariantConst item : data) {
+    if (String(item["id"] | "") == requested) return true;
+  }
+  return false;
+}
+
+static bool parseLocalAiModels(int code, const String& payload,
+                               const String& transportError) {
+  runtimeHealth.localAiChecked = true;
+  runtimeHealth.localAiHttpOk = false;
+  runtimeHealth.chatModelReady = false;
   runtimeHealth.voiceChecked = true;
-  runtimeHealth.voiceTtsChecked = true;
   runtimeHealth.voiceHttpOk = false;
+  runtimeHealth.voiceTtsChecked = true;
   runtimeHealth.voiceTtsOk = false;
 
-  if (payload.length() > 0) {
-    DynamicJsonDocument health(4096);
-    DeserializationError healthError = deserializeJson(health, payload);
-    if (!healthError) {
-      if (health["stt"].is<JsonObject>()) {
-        runtimeHealth.voiceHttpOk = health["stt"]["ready"] | false;
-      } else {
-        runtimeHealth.voiceHttpOk = health["ok"] | false;
-      }
-      if (health["tts"].is<JsonObject>()) {
-        runtimeHealth.voiceTtsOk = health["tts"]["ready"] | false;
-      }
-    }
+  if (code != HTTP_CODE_OK) {
+    runtimeHealth.localAiDetail = code > 0 ? httpStatusText(code) : transportError;
+    runtimeHealth.voiceDetail = "LocalAI unavailable";
+    updateServiceStatusFromHealth();
+    return false;
   }
 
-  if (runtimeHealth.voiceHttpOk) {
-    runtimeHealth.voiceDetail = runtimeHealth.voiceTtsOk
-        ? "STT and TTS ready"
-        : "STT ready, TTS optional";
-  } else if (code > 0) {
-    runtimeHealth.voiceDetail = "speech service warming up";
-  } else if (transportError.length() > 0) {
-    runtimeHealth.voiceDetail = "optional offline";
-  } else {
-    runtimeHealth.voiceDetail = "optional offline";
+  StaticJsonDocument<64> filter;
+  filter["data"][0]["id"] = true;
+  DynamicJsonDocument models(32768);
+  const DeserializationError parseError = deserializeJson(
+      models, payload, DeserializationOption::Filter(filter));
+  if (parseError || !models["data"].is<JsonArray>()) {
+    runtimeHealth.localAiDetail = "invalid /v1/models response";
+    runtimeHealth.voiceDetail = "model list unavailable";
+    updateServiceStatusFromHealth();
+    return false;
   }
+
+  const JsonArrayConst data = models["data"].as<JsonArrayConst>();
+  runtimeHealth.localAiHttpOk = true;
+  runtimeHealth.chatModelReady = modelListContains(data, settings.chatModel);
+  runtimeHealth.voiceHttpOk = modelListContains(data, settings.sttModel);
+  runtimeHealth.voiceTtsOk = modelListContains(data, settings.ttsModel);
+  runtimeHealth.localAiDetail = runtimeHealth.chatModelReady
+      ? settings.aiHost + ":" + String(settings.localAiPort) + " / chat ready"
+      : "API online, chat model not listed";
+  runtimeHealth.voiceDetail = runtimeHealth.voiceHttpOk
+      ? (runtimeHealth.voiceTtsOk ? "STT and TTS models listed"
+                                  : "STT ready, TTS optional")
+      : "STT model not listed";
   updateServiceStatusFromHealth();
-  return runtimeHealth.voiceHttpOk;
+  return runtimeHealth.chatModelReady;
 }
 
 static bool ensureVoiceServiceReady(bool showFailure) {
@@ -2532,20 +2781,19 @@ static bool ensureVoiceServiceReady(bool showFailure) {
     updateServiceStatusFromHealth();
     if (showFailure) {
       showBlockingStatus("Voice is unavailable",
-                         "Connect Wi-Fi first, then start the on-demand voice server.");
+                         "Connect Wi-Fi and start the LocalAI container first.");
       delay(1800);
     }
     return false;
   }
-
   if (settings.aiHost.length() == 0) {
     runtimeHealth.voiceChecked = true;
     runtimeHealth.voiceHttpOk = false;
-    runtimeHealth.voiceTtsOk = false;
     runtimeHealth.voiceDetail = "server not configured";
     updateServiceStatusFromHealth();
     if (showFailure) {
-      showBlockingStatus("Voice server not configured", "Set the local server host in Settings > Servers.");
+      showBlockingStatus("LocalAI is not configured",
+                         "Set the LocalAI host in Settings > Server.");
       delay(1800);
       currentScreen = Screen::Home;
       needsRedraw = true;
@@ -2553,28 +2801,19 @@ static bool ensureVoiceServiceReady(bool showFailure) {
     return false;
   }
 
-  showBlockingStatus("Checking local Voice",
-                     "Looking for the on-demand speech server. It can be started after the panel boots.");
-
+  showBlockingStatus("Checking LocalAI voice",
+                     "Checking whether the configured STT model is available.");
   String payload;
   String error;
-  int code = 0;
-  for (uint8_t attempt = 0; attempt < 3; ++attempt) {
-    payload = "";
-    error = "";
-    code = httpGetCode(voiceUrl("/health"), HEALTH_VOICE_TIMEOUT_MS + 2500,
-                       payload, error);
-    if (parseVoiceHealth(code, payload, error)) {
-      updateBootFromHealth();
-      return true;
-    }
-    delay(650);
-  }
-
+  const int code = localAiGetCode(localAiUrl("/v1/models"),
+                                  HEALTH_LOCALAI_TIMEOUT_MS, payload, error);
+  parseLocalAiModels(code, payload, error);
   updateBootFromHealth();
+  if (runtimeHealth.voiceHttpOk) return true;
+
   if (showFailure) {
-    showBlockingStatus("Voice server not ready",
-                       "Run START_VOICE_SERVER.cmd on the local PC, wait for the ready message, then tap Voice again. No panel restart is required.");
+    showBlockingStatus("STT model is not ready",
+                       "Install the configured STT model in LocalAI or change it in Settings > Models, then tap Voice again.");
     delay(2600);
     currentScreen = Screen::Home;
     needsRedraw = true;
@@ -2585,132 +2824,109 @@ static bool ensureVoiceServiceReady(bool showFailure) {
 static void checkLocalServices(bool showScreen) {
   if (showScreen) {
     bootWifiState = ServiceState::Checking;
-    bootOllamaState = ServiceState::Checking;
+    bootLocalAiState = ServiceState::Checking;
     bootVoiceState = ServiceState::Optional;
     drawStartupDashboard("Checking local services",
-                         "Testing the private Wi-Fi connection, local model and optional speech service.",
+                         "Testing Wi-Fi, the LocalAI API and configured model identifiers.",
                          72, false);
     animateStartupFor(240);
   }
 
   runtimeHealth.wifiChecked = true;
-  runtimeHealth.ollamaChecked = false;
+  runtimeHealth.localAiChecked = false;
   runtimeHealth.voiceChecked = false;
 
   if (WiFi.status() != WL_CONNECTED) {
     runtimeHealth.wifiOk = false;
     runtimeHealth.wifiDetail = "not connected";
-    runtimeHealth.ollamaChecked = true;
-    runtimeHealth.ollamaHttpOk = false;
-    runtimeHealth.ollamaDetail = "no Wi-Fi";
+    runtimeHealth.localAiChecked = true;
+    runtimeHealth.localAiHttpOk = false;
+    runtimeHealth.chatModelReady = false;
+    runtimeHealth.localAiDetail = "no Wi-Fi";
     runtimeHealth.voiceChecked = true;
     runtimeHealth.voiceHttpOk = false;
+    runtimeHealth.voiceTtsChecked = true;
+    runtimeHealth.voiceTtsOk = false;
     runtimeHealth.voiceDetail = "no Wi-Fi";
     updateServiceStatusFromHealth();
     if (showScreen) {
       drawStartupDashboard("Network unavailable",
-                           "The interface is ready, but local AI requires a connection to the configured LAN.",
+                           "The interface is ready, but local AI requires the configured LAN.",
                            80, false);
     }
     return;
   }
 
   runtimeHealth.wifiOk = true;
-  runtimeHealth.wifiDetail = WiFi.localIP().toString() + " RSSI " + String(WiFi.RSSI()) + " dBm";
+  runtimeHealth.wifiDetail = WiFi.localIP().toString() +
+                             " RSSI " + String(WiFi.RSSI()) + " dBm";
   updateServiceStatusFromHealth();
   if (showScreen) {
     drawStartupDashboard("Private network online",
-                         "The panel is connected. Checking the configured Ollama service now.",
+                         "The panel is connected. Checking LocalAI now.",
                          80, false);
     animateStartupFor(180);
   }
 
-  String ollamaTcpDetail;
-  const bool ollamaTcpOk = rawTcpConnect(settings.aiHost, settings.ollamaPort,
-                                         HEALTH_OLLAMA_TIMEOUT_MS / 2, ollamaTcpDetail);
-  String tagsPayload;
-  String tagsError;
-  const int tagsCode = ollamaTcpOk
-      ? httpGetCode(ollamaTagsUrl(), HEALTH_OLLAMA_TIMEOUT_MS, tagsPayload, tagsError)
+  String tcpDetail;
+  const bool tcpOk = rawTcpConnect(settings.aiHost, settings.localAiPort,
+                                   HEALTH_LOCALAI_TIMEOUT_MS / 2, tcpDetail);
+  String modelsPayload;
+  String modelsError;
+  const int modelsCode = tcpOk
+      ? localAiGetCode(localAiUrl("/v1/models"), HEALTH_LOCALAI_TIMEOUT_MS,
+                       modelsPayload, modelsError)
       : HTTPC_ERROR_CONNECTION_REFUSED;
-  runtimeHealth.ollamaChecked = true;
-  runtimeHealth.ollamaHttpOk = tagsCode == HTTP_CODE_OK;
-  if (runtimeHealth.ollamaHttpOk) {
-    runtimeHealth.ollamaDetail = settings.aiHost + ":" + String(settings.ollamaPort) + " OK";
-  } else if (ollamaTcpOk) {
-    runtimeHealth.ollamaDetail = httpStatusText(tagsCode);
-  } else {
-    runtimeHealth.ollamaDetail = ollamaTcpDetail;
-  }
-  updateServiceStatusFromHealth();
+  parseLocalAiModels(modelsCode, modelsPayload,
+                     tcpOk ? modelsError : tcpDetail);
+  updateBootFromHealth();
+
   if (showScreen) {
-    drawStartupDashboard(runtimeHealth.ollamaHttpOk ? "Local model ready" : "Local model offline",
-                         runtimeHealth.ollamaHttpOk
-                             ? "Ollama responded successfully. Checking the optional speech service."
-                             : "Open Settings to verify the private server address, port and model service.",
-                         90, false);
+    drawStartupDashboard(coreReady() ? "LocalAI ready" : "LocalAI needs attention",
+                         coreReady()
+                             ? (runtimeHealth.voiceHttpOk
+                                    ? "Chat and speech recognition models are available."
+                                    : "Chat is ready. Voice remains optional until an STT model is available.")
+                             : (runtimeHealth.localAiHttpOk
+                                    ? "LocalAI responded, but the configured chat model is not listed."
+                                    : "Check the private server address, port, firewall and container state."),
+                         95, false);
     animateStartupFor(180);
   }
 
-  String voiceTcpDetail;
-  const bool voiceTcpOk = rawTcpConnect(settings.aiHost, settings.voicePort,
-                                        HEALTH_VOICE_TIMEOUT_MS / 2, voiceTcpDetail);
-  String voicePayload;
-  String voiceError;
-  const int voiceCode = voiceTcpOk
-      ? httpGetCode(voiceUrl("/health"), HEALTH_VOICE_TIMEOUT_MS, voicePayload, voiceError)
-      : HTTPC_ERROR_CONNECTION_REFUSED;
-  parseVoiceHealth(voiceCode, voicePayload,
-                   voiceTcpOk ? voiceError : voiceTcpDetail);
-  updateBootFromHealth();
-
-  Serial.println("--- Local service diagnostics ---");
+  Serial.println("--- LocalAI diagnostics ---");
 #ifdef CROWPANEL_ENABLE_PRIVATE_SERIAL_DIAGNOSTICS
   Serial.println("SSID: " + settings.wifiSsid);
-#endif
-#ifdef CROWPANEL_ENABLE_PRIVATE_SERIAL_DIAGNOSTICS
   Serial.println("Panel IP: " + WiFi.localIP().toString());
-#endif
-#ifdef CROWPANEL_ENABLE_PRIVATE_SERIAL_DIAGNOSTICS
-  Serial.println("Gateway: " + WiFi.gatewayIP().toString());
-#endif
-#ifdef CROWPANEL_ENABLE_PRIVATE_SERIAL_DIAGNOSTICS
-  Serial.println("Subnet: " + WiFi.subnetMask().toString());
+  Serial.println("LocalAI URL: " + localAiUrl("/v1/models"));
 #endif
   Serial.println("RSSI: " + String(WiFi.RSSI()) + " dBm");
+  Serial.println("LocalAI TCP: " + tcpDetail);
+  Serial.println("LocalAI models: " + httpStatusText(modelsCode));
+  if (modelsError.length() > 0) {
+    Serial.println("LocalAI HTTP detail: " + modelsError);
+  }
 #ifdef CROWPANEL_ENABLE_PRIVATE_SERIAL_DIAGNOSTICS
-  Serial.println("Ollama URL: " + ollamaTagsUrl());
+  if (modelsPayload.length() > 0) {
+    Serial.println("LocalAI payload preview: " + trimToWidth(modelsPayload, 180));
+  }
 #endif
-  Serial.println("Ollama TCP: " + ollamaTcpDetail);
-  Serial.println("Ollama tags: " + httpStatusText(tagsCode));
-  if (tagsError.length() > 0) Serial.println("Ollama HTTP detail: " + tagsError);
-#ifdef CROWPANEL_ENABLE_PRIVATE_SERIAL_DIAGNOSTICS
-  if (tagsPayload.length() > 0) Serial.println("Ollama payload preview: " + trimToWidth(tagsPayload, 180));
-#endif
-#ifdef CROWPANEL_ENABLE_PRIVATE_SERIAL_DIAGNOSTICS
-  Serial.println("Voice URL: " + voiceUrl("/health"));
-#endif
-  Serial.println("Voice TCP: " + voiceTcpDetail);
-  Serial.println("Voice health: " + httpStatusText(voiceCode));
-  if (voiceError.length() > 0) Serial.println("Voice HTTP detail: " + voiceError);
-#ifdef CROWPANEL_ENABLE_PRIVATE_SERIAL_DIAGNOSTICS
-  if (voicePayload.length() > 0) Serial.println("Voice payload preview: " + trimToWidth(voicePayload, 180));
-#endif
-  Serial.println("---------------------------------");
+  Serial.println("Chat model listed: " +
+                 String(runtimeHealth.chatModelReady ? "yes" : "no"));
+  Serial.println("STT model listed: " +
+                 String(runtimeHealth.voiceHttpOk ? "yes" : "no"));
+  Serial.println("TTS model listed: " +
+                 String(runtimeHealth.voiceTtsOk ? "yes" : "no"));
+  Serial.println("---------------------------");
 
   if (showScreen) {
     drawStartupDashboard(coreReady() ? "Ready" : "Ready with warnings",
-                         coreReady()
-                             ? (runtimeHealth.voiceHttpOk
-                                    ? "Local Ollama and voice services are online. The assistant is ready."
-                                    : "Local Ollama is online. Type and Quick are ready; Voice remains optional.")
-                             : "The interface is active. Open Settings and run Health after checking local services.",
-                         100, coreReady());
+                         serviceStatus, 100, coreReady());
   }
 }
 
 static void runHealthCheck() {
-  showBlockingStatus("Network diagnostics", "Testing Wi-Fi, Ollama and the optional voice server.");
+  showBlockingStatus("Network diagnostics", "Testing Wi-Fi, LocalAI and the configured models.");
   checkLocalServices(false);
   showBlockingStatus(coreReady() ? "Ready" : "Check settings", serviceStatus);
   delay(5200);
@@ -2734,11 +2950,12 @@ static void submitPrompt(const String& prompt) {
 
   String answer;
   String error;
-  if (ollamaGenerate(cleanPrompt, answer, error)) {
+  if (localAiGenerate(cleanPrompt, answer, error)) {
     lastAnswer = answer;
-    runtimeHealth.ollamaChecked = true;
-    runtimeHealth.ollamaHttpOk = true;
-    runtimeHealth.ollamaDetail = "generated OK";
+    runtimeHealth.localAiChecked = true;
+    runtimeHealth.localAiHttpOk = true;
+    runtimeHealth.chatModelReady = true;
+    runtimeHealth.localAiDetail = "chat generated OK";
     updateServiceStatusFromHealth();
     drawHome();
 
@@ -2764,9 +2981,9 @@ static void submitPrompt(const String& prompt) {
     }
   } else {
     lastAnswer = "Error: " + error;
-    runtimeHealth.ollamaChecked = true;
-    runtimeHealth.ollamaHttpOk = false;
-    runtimeHealth.ollamaDetail = "request failed";
+    runtimeHealth.localAiChecked = true;
+    runtimeHealth.localAiHttpOk = false;
+    runtimeHealth.localAiDetail = "chat request failed";
     updateServiceStatusFromHealth();
     serviceStatus = "AI request failed: " + trimToWidth(error, 80);
     drawHome();
@@ -2796,7 +3013,7 @@ static void submitVoicePrompt() {
   boardBeep(true);
   delay(70);
   boardBeep(false);
-  showBlockingStatus("Transcribing locally", "Processing the WAV on the local speech server. " + audioStatsText(lastAudioStats));
+  showBlockingStatus("Transcribing locally", "Sending the WAV to LocalAI for transcription. " + audioStatsText(lastAudioStats));
 
   String transcript;
   bool sttServiceReachable = false;
@@ -2811,7 +3028,7 @@ static void submitVoicePrompt() {
         : "STT request failed";
     updateServiceStatusFromHealth();
     serviceStatus = sttServiceReachable
-        ? "Voice server is ready, but this recording was not recognized."
+        ? "LocalAI STT is reachable, but this recording was not recognized."
         : "STT failed: " + trimToWidth(error, 80);
     currentScreen = Screen::Home;
     needsRedraw = true;
@@ -2829,7 +3046,8 @@ static void submitVoicePrompt() {
 }
 
 static void acceptKeyboard() {
-  if (keyboardTarget != KeyboardTarget::WifiPassword) {
+  if (keyboardTarget != KeyboardTarget::WifiPassword &&
+      keyboardTarget != KeyboardTarget::ApiKey) {
     keyboardValue.trim();
   }
   if (keyboardTarget == KeyboardTarget::Prompt) {
@@ -2841,7 +3059,13 @@ static void acceptKeyboard() {
     return;
   }
 
-  if (keyboardValue.length() == 0 && keyboardTarget != KeyboardTarget::WifiPassword) {
+  const bool allowsEmptyValue =
+      keyboardTarget == KeyboardTarget::WifiPassword ||
+      keyboardTarget == KeyboardTarget::ApiKey ||
+      keyboardTarget == KeyboardTarget::SttModel ||
+      keyboardTarget == KeyboardTarget::TtsModel ||
+      keyboardTarget == KeyboardTarget::TtsVoice;
+  if (keyboardValue.length() == 0 && !allowsEmptyValue) {
     currentScreen = Screen::Settings;
     needsRedraw = true;
     return;
@@ -2859,18 +3083,27 @@ static void acceptKeyboard() {
     case KeyboardTarget::Host:
       settings.aiHost = keyboardValue;
       break;
-    case KeyboardTarget::OllamaPort: {
+    case KeyboardTarget::LocalAiPort: {
       const long value = keyboardValue.toInt();
-      if (value > 0 && value < 65536) settings.ollamaPort = static_cast<uint16_t>(value);
+      if (value > 0 && value < 65536) {
+        settings.localAiPort = static_cast<uint16_t>(value);
+      }
       break;
     }
-    case KeyboardTarget::VoicePort: {
-      const long value = keyboardValue.toInt();
-      if (value > 0 && value < 65536) settings.voicePort = static_cast<uint16_t>(value);
+    case KeyboardTarget::ApiKey:
+      settings.apiKey = keyboardValue;
       break;
-    }
-    case KeyboardTarget::Model:
-      settings.model = keyboardValue;
+    case KeyboardTarget::ChatModel:
+      settings.chatModel = keyboardValue;
+      break;
+    case KeyboardTarget::SttModel:
+      settings.sttModel = keyboardValue;
+      break;
+    case KeyboardTarget::TtsModel:
+      settings.ttsModel = keyboardValue;
+      break;
+    case KeyboardTarget::TtsVoice:
+      settings.ttsVoice = keyboardValue;
       break;
     case KeyboardTarget::Prompt:
       break;
@@ -2883,20 +3116,21 @@ static void acceptKeyboard() {
     runtimeHealth.wifiChecked = false;
     runtimeHealth.wifiOk = false;
     runtimeHealth.wifiDetail = "tap Reconnect";
-    serviceStatus = "Wi-Fi credentials saved locally. Tap Reconnect to apply them.";
   } else {
-    runtimeHealth.ollamaChecked = false;
-    runtimeHealth.ollamaHttpOk = false;
-    runtimeHealth.ollamaDetail = "run Health";
+    runtimeHealth.localAiChecked = false;
+    runtimeHealth.localAiHttpOk = false;
+    runtimeHealth.chatModelReady = false;
+    runtimeHealth.localAiDetail = "run Health";
     runtimeHealth.voiceChecked = false;
     runtimeHealth.voiceHttpOk = false;
-    runtimeHealth.voiceDetail = "optional";
-    serviceStatus = "Settings saved locally. Run Health to test the new configuration.";
+    runtimeHealth.voiceTtsChecked = false;
+    runtimeHealth.voiceTtsOk = false;
+    runtimeHealth.voiceDetail = "run Health";
   }
   updateServiceStatusFromHealth();
-  if (wifiChanged) {
-    serviceStatus = "Wi-Fi credentials saved locally. Tap Reconnect to apply them.";
-  }
+  serviceStatus = wifiChanged
+      ? "Wi-Fi credentials saved locally. Tap Reconnect to apply them."
+      : "Settings saved locally. Run Health to test the new configuration.";
   currentScreen = Screen::Settings;
   needsRedraw = true;
 }
@@ -2999,15 +3233,22 @@ static void handleSettingsTouch(uint16_t x, uint16_t y) {
     return;
   }
   if (inRect(x, y, SETTINGS_TAB_X[1], SETTINGS_TAB_Y, SETTINGS_TAB_W, SETTINGS_TAB_H)) {
-    if (settingsSection != SettingsSection::Servers) {
-      settingsSection = SettingsSection::Servers;
+    if (settingsSection != SettingsSection::Server) {
+      settingsSection = SettingsSection::Server;
       redrawSettingsWorkspace();
     }
     return;
   }
   if (inRect(x, y, SETTINGS_TAB_X[2], SETTINGS_TAB_Y, SETTINGS_TAB_W, SETTINGS_TAB_H)) {
-    if (settingsSection != SettingsSection::Assistant) {
-      settingsSection = SettingsSection::Assistant;
+    if (settingsSection != SettingsSection::Models) {
+      settingsSection = SettingsSection::Models;
+      redrawSettingsWorkspace();
+    }
+    return;
+  }
+  if (inRect(x, y, SETTINGS_TAB_X[3], SETTINGS_TAB_Y, SETTINGS_TAB_W, SETTINGS_TAB_H)) {
+    if (settingsSection != SettingsSection::Voice) {
+      settingsSection = SettingsSection::Voice;
       redrawSettingsWorkspace();
     }
     return;
@@ -3029,25 +3270,38 @@ static void handleSettingsTouch(uint16_t x, uint16_t y) {
       needsRedraw = true;
       return;
     }
-  } else if (settingsSection == SettingsSection::Servers) {
+  } else if (settingsSection == SettingsSection::Server) {
     if (inRect(x, y, 628, SETTINGS_ROW_Y[0], 140, 48)) {
-      openKeyboard(KeyboardTarget::Host, "Local server host/IP", settings.aiHost);
+      openKeyboard(KeyboardTarget::Host, "LocalAI host/IP", settings.aiHost);
       return;
     }
     if (inRect(x, y, 628, SETTINGS_ROW_Y[1], 140, 48)) {
-      openKeyboard(KeyboardTarget::OllamaPort, "Local AI / Ollama port", String(settings.ollamaPort));
+      openKeyboard(KeyboardTarget::LocalAiPort, "LocalAI API port",
+                   String(settings.localAiPort));
       return;
     }
     if (inRect(x, y, 628, SETTINGS_ROW_Y[2], 140, 48)) {
-      openKeyboard(KeyboardTarget::VoicePort, "Voice server port", String(settings.voicePort));
+      openKeyboard(KeyboardTarget::ApiKey, "LocalAI API key", settings.apiKey);
+      return;
+    }
+  } else if (settingsSection == SettingsSection::Models) {
+    if (inRect(x, y, 628, SETTINGS_ROW_Y[0], 140, 48)) {
+      openKeyboard(KeyboardTarget::ChatModel, "LocalAI chat model", settings.chatModel);
+      return;
+    }
+    if (inRect(x, y, 628, SETTINGS_ROW_Y[1], 140, 48)) {
+      openKeyboard(KeyboardTarget::SttModel, "LocalAI STT model", settings.sttModel);
+      return;
+    }
+    if (inRect(x, y, 628, SETTINGS_ROW_Y[2], 140, 48)) {
+      openKeyboard(KeyboardTarget::TtsModel, "LocalAI TTS model", settings.ttsModel);
       return;
     }
   } else {
     if (inRect(x, y, 628, SETTINGS_ROW_Y[0], 140, 48)) {
-      openKeyboard(KeyboardTarget::Model, "Ollama model", settings.model);
+      openKeyboard(KeyboardTarget::TtsVoice, "TTS voice (optional)", settings.ttsVoice);
       return;
     }
-
     if (inRect(x, y, 218, SETTINGS_ROW_Y[1], 550, 48)) {
       const int16_t segment = (x - 218) / (550 / 3);
       if (segment <= 0) settings.responseLanguage = "English";
@@ -3058,7 +3312,6 @@ static void handleSettingsTouch(uint16_t x, uint16_t y) {
       redrawLanguageChoice();
       return;
     }
-
     if (inRect(x, y, 218, SETTINGS_ROW_Y[2], 550, 48)) {
       settings.ttsEnabled = !settings.ttsEnabled;
       saveSettings();

@@ -2,6 +2,41 @@
 
 All notable project changes are documented here.
 
+## 0.6.3 - Shared LocalAI backend
+
+### Changed
+
+- Replaced direct Ollama and custom Voice-server calls with one OpenAI-compatible LocalAI API.
+- Added direct `/v1/models`, `/v1/chat/completions`, `/v1/audio/transcriptions` and `/v1/audio/speech` support.
+- Added one LocalAI host and port, an optional API key, separate chat, STT and TTS model IDs, and an optional TTS voice.
+- Added four settings tabs: Wi-Fi, Server, Models and Voice.
+- Documented the official LocalAI Docker Compose workflow, shared-server limits, English setup and a separate Polish guide.
+- Clarified that this repository targets the 800 x 480 ESP32-S3 product and is not compatible with the 1024 x 600 ESP32-P4 product.
+- Added one `VERSION` file shared by firmware, web manifests and release metadata.
+- Kept Cloudflare Pages as the only automatic website and firmware builder, using `bash scripts/build_site.sh` with output in `web/`.
+- Kept local PlatformIO compilation and upload.
+- Updated the website and README while retaining the existing device gallery, project previews, related-project links and author links.
+
+### Fixed
+
+- Kept the established app-only browser update at `0x10000`; normal updates do not rewrite boot components, the partition table or NVS.
+- Kept factory installation as a complete merged image at `0x0`.
+- Allowed optional STT, TTS, TTS voice, Wi-Fi password and API key fields to be cleared from the touchscreen.
+- Kept the saved-settings confirmation visible after a configuration change.
+- Removed an unnecessary custom firmware-version HTTP header from LocalAI requests.
+
+### Removed
+
+- Removed the obsolete custom Python, faster-whisper and Piper companion server.
+- Removed the old Windows Voice launchers, private virtual-environment workflow, downloaded-model folders and Voice companion archive.
+- Removed the old manual Ollama workflow from the primary setup instructions.
+
+### Migration from 0.5.x
+
+- A compatible app-only update preserves Wi-Fi, host, language and the spoken-reply setting when erase is disabled.
+- LocalAI uses new defaults for port and model IDs.
+- The old Ollama model tag is not migrated automatically because it may not match a LocalAI model ID.
+
 ## 0.5.9 - Text editing and updated photos
 
 - Added a visible insertion cursor, touch positioning, navigation arrows and horizontal scrolling.

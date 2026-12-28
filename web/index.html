@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Local Desk AI | Your private ESP32 assistant</title>
-  <meta name="description" content="Build a local-first AI desk assistant with a 7-inch ESP32-S3 CrowPanel and Ollama. Install directly from your browser or download ready-to-flash firmware.">
+  <title>Local Desk AI | Shared LocalAI assistant for CrowPanel S3</title>
+  <meta name="description" content="Turn the 7-inch ESP32-S3 CrowPanel into a private touchscreen assistant connected to one shared LocalAI Docker backend for chat, speech recognition and optional text-to-speech.">
   <meta name="theme-color" content="#101a22">
-  <meta property="og:title" content="Local Desk AI | Your private ESP32 assistant">
-  <meta property="og:description" content="Local Ollama, optional offline voice, and a 7-inch touchscreen. Open source, built for your desk.">
+  <meta property="og:title" content="Local Desk AI | Shared LocalAI assistant">
+  <meta property="og:description" content="One private LocalAI Docker backend for a CrowPanel S3, camera assistant and other compatible devices.">
   <meta property="og:image" content="https://local-desk-ai.lepczynski.it/assets/local-desk-ai.webp">
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
   <link rel="stylesheet" href="./assets/site.css">
@@ -15,71 +15,112 @@
 </head>
 <body>
   <header class="top wrap">
-    <a class="brand" href="#home"><span class="brand-icon" aria-hidden="true">AI</span><span>Local Desk AI<small>ESP32 · Open source</small></span></a>
-    <nav aria-label="Main navigation"><a href="#features">Features</a><a href="#install">Install</a><a href="#setup">Setup</a><a href="#projects">Projects</a><a href="https://github.com/lepczynski-cloud/crowpanel_AI_assistant">GitHub ↗</a></nav>
+    <a class="brand" href="#home"><span class="brand-icon" aria-hidden="true">AI</span><span>Local Desk AI<small>ESP32-S3 &middot; LocalAI &middot; Open source</small></span></a>
+    <nav aria-label="Main navigation"><a href="#features">Features</a><a href="#gallery">Gallery</a><a href="#hardware">Hardware</a><a href="#install">Install</a><a href="#setup">Backend</a><a href="#projects">Projects</a><a href="https://github.com/lepczynski-cloud/crowpanel_AI_assistant">GitHub &nearr;</a></nav>
   </header>
+
   <main id="home" class="wrap">
     <section class="hero">
       <div class="hero-copy">
-        <p class="eyebrow"><span class="dot"></span> LOCAL-FIRST · DIY HARDWARE</p>
-        <h1>Your AI.<br><span>Your network.</span></h1>
-        <p class="intro">Turn a 7-inch CrowPanel into a private touchscreen assistant. Ask questions, launch quick prompts or talk to your own local AI model. No cloud AI API or subscription required.</p>
-        <div class="actions"><a class="button primary" href="#install">Install firmware ↗</a><a class="button secondary" href="https://github.com/lepczynski-cloud/crowpanel_AI_assistant">Explore the code</a></div>
-        <div class="chips"><span>ESP32-S3</span><span>Ollama</span><span>Optional local voice</span></div>
+        <p class="eyebrow"><span class="dot"></span> LOCAL-FIRST &middot; SHARED BACKEND</p>
+        <h1>Your panel.<br><span>One local AI API.</span></h1>
+        <p class="intro">Turn the 7-inch CrowPanel ESP32-S3 into a private touchscreen assistant. Chat, speech recognition and optional spoken replies run in one LocalAI Docker service on your own computer.</p>
+        <div class="actions"><a class="button primary" href="#install">Install firmware &nearr;</a><a class="button secondary" href="#setup">Start LocalAI</a></div>
+        <div class="chips"><span>ESP32-S3</span><span>LocalAI</span><span>Docker Compose</span><span id="heroRelease">Checking release...</span></div>
       </div>
-      <figure class="hero-image"><img src="./assets/local-desk-ai.webp" alt="Actual Local Desk AI Assistant running on a 7-inch CrowPanel, connected by USB on a wooden desk" width="1360" height="850" fetchpriority="high"><figcaption><span class="dot"></span> Real device · 7-inch 800 × 480 touchscreen</figcaption></figure>
+      <figure class="hero-image"><img src="./assets/local-desk-ai.webp" alt="Physical 7-inch CrowPanel ESP32-S3 used by the Local Desk AI project" width="1360" height="850" fetchpriority="high"><figcaption><span class="dot"></span> Physical ESP32-S3 device. The AI models run on the LocalAI server, not on the panel.</figcaption></figure>
     </section>
+
     <section id="gallery" class="section gallery-section">
-      <p class="eyebrow">A CLOSER LOOK</p><h2>On the device.</h2>
+      <p class="eyebrow">REAL DEVICE</p><h2>Touch interface on the panel.</h2>
       <div class="device-gallery">
-        <figure class="hero-image"><a href="./assets/local-desk-ai-settings.webp"><img src="./assets/local-desk-ai-settings.webp" alt="Actual assistant settings screen with language and local model controls" width="1360" height="850" loading="lazy"></a><figcaption>Settings · Model, language and voice controls</figcaption></figure>
-        <figure class="hero-image"><a href="./assets/local-desk-ai-startup.webp"><img src="./assets/local-desk-ai-startup.webp" alt="Actual assistant startup screen checking local service readiness" width="1360" height="850" loading="lazy"></a><figcaption>Startup · Local service status</figcaption></figure>
+        <figure class="hero-image"><a href="./assets/local-desk-ai-settings.webp"><img src="./assets/local-desk-ai-settings.webp" alt="Local Desk AI settings displayed on the real CrowPanel" loading="lazy"></a><figcaption>Settings for Wi-Fi, LocalAI, models and voice.</figcaption></figure>
+        <figure class="hero-image"><a href="./assets/local-desk-ai-startup.webp"><img src="./assets/local-desk-ai-startup.webp" alt="Local Desk AI startup screen on the real CrowPanel" loading="lazy"></a><figcaption>Startup diagnostics on the supported ESP32-S3 panel.</figcaption></figure>
       </div>
     </section>
+
     <section id="features" class="section">
-      <p class="eyebrow">WHAT IT DOES</p><h2>A small screen for your own AI.</h2>
+      <p class="eyebrow">CURRENT RELEASE <span id="featureVersion">checking...</span></p><h2>One API instead of two host services.</h2>
       <div class="features">
-        <article class="card"><span class="index">01 / ASK</span><h3>Touch and type</h3><p>Use the on-screen keyboard with a movable cursor, or choose quick prompts. Select your Ollama model and switch between English, Polish and automatic reply language.</p></article>
-        <article class="card"><span class="index">02 / SPEAK</span><h3>Optional local voice</h3><p>Record a short question with the panel microphone. A companion computer uses faster-whisper for recognition and Piper for optional spoken replies.</p></article>
-        <article class="card"><span class="index">03 / CONTROL</span><h3>Keep it on your LAN</h3><p>Set Wi-Fi credentials, server IP, ports and model on the touchscreen. Home shows service readiness without exposing your addresses.</p></article>
+        <article class="card"><span class="index">01 / ASK</span><h3>Touch and type</h3><p>Use the on-screen keyboard with a visible caret or choose a quick prompt. The panel calls LocalAI through the OpenAI-compatible chat-completions route.</p></article>
+        <article class="card"><span class="index">02 / SPEAK</span><h3>Direct STT and TTS</h3><p>The microphone WAV is sent directly to LocalAI for transcription. Optional spoken replies are returned as PCM WAV and played through the panel speaker.</p></article>
+        <article class="card"><span class="index">03 / SHARE</span><h3>Serve several devices</h3><p>The same LocalAI instance can serve this panel, the camera assistant and future clients. Each device can select its own model IDs.</p></article>
       </div>
-      <div class="architecture"><div><strong>CrowPanel</strong><small>Touch · Mic · Speaker</small></div><span aria-hidden="true">⇄</span><div><strong>Your computer</strong><small>Ollama · optional Voice server</small></div><span class="arch-note">Local HTTP over your trusted LAN. Models run on the computer, not on the ESP32.</span></div>
+      <div class="architecture"><div><strong>CrowPanel S3</strong><small>Touch &middot; Mic &middot; Speaker</small></div><span aria-hidden="true">+</span><div><strong>AI Camera</strong><small>Camera &middot; Mic &middot; Speaker</small></div><span aria-hidden="true">&harr;</span><div><strong>LocalAI Docker</strong><small>Chat &middot; Vision &middot; STT &middot; TTS</small></div><span class="arch-note">The devices do not need to be the same type. They need compatible API routes and installed models.</span></div>
     </section>
-    <section id="install" class="section">
-      <div class="section-heading"><div><p class="eyebrow">WEB INSTALLER</p><h2>Plug in. Flash. Configure.</h2></div><p id="releaseVersion" class="release" role="status">Checking latest build…</p></div>
-      <p class="section-intro">Install directly with Chrome or Edge on a desktop computer, or download the ready-to-flash binary. No Arduino IDE, PlatformIO or firmware compilation required on your computer.</p>
-      <div class="notice"><strong>Check your hardware first.</strong> Only for the tested CrowPanel Advance 7-inch ESP32-S3 v1.2 profile: 800 × 480 RGB, 16 MB flash, PSRAM, GT911 default touch address, S1=0 / S0=0 (MIC &amp; SPK). Other variants may need a custom build. A chip check alone cannot identify your display revision.</div>
-      <ol class="steps"><li>Connect with a USB data cable.</li><li>If needed, hold BOOT, tap RESET and release BOOT.</li><li>Choose an installation below, select the serial port and follow the dialog.</li></ol>
+
+    <section id="hardware" class="section">
+      <p class="eyebrow">HARDWARE COMPATIBILITY</p><h2>Two similar names, two different targets.</h2>
       <div class="flash-grid">
-        <article class="card flash"><p class="index">NEW DEVICE / RECOVERY</p><h3>Factory installation</h3><p>Writes the complete bootloader, partition table and application at <code>0x0</code>. This image overwrites the settings area; back up any existing settings first.</p><p id="factoryStatus" class="state" role="status">Checking firmware…</p><div id="factoryActions" class="flash-actions" hidden><button class="button primary enable" data-enable type="button">Enable browser installer</button><esp-web-install-button hidden manifest="./firmware/manifest.json"><button type="button" class="button primary" slot="activate">Install factory firmware ↗</button><span slot="unsupported">Use desktop Chrome or Edge.</span><span slot="not-allowed">HTTPS is required.</span></esp-web-install-button><a class="download" href="./firmware/local-desk-ai.factory.bin" download>Download factory .bin</a></div></article>
-        <article class="card flash"><p class="index">EXISTING DEVICE</p><h3>Update firmware</h3><p>Writes only the app at <code>0x10000</code>. Use only with this project's existing 16 MB partition layout and app0 boot slot. <strong>Do not select Erase device</strong> if you want to keep settings.</p><p id="updateStatus" class="state" role="status">Checking firmware…</p><div id="updateActions" class="flash-actions" hidden><button class="button primary enable" data-enable type="button">Enable browser installer</button><esp-web-install-button hidden manifest="./firmware/manifest-update.json"><button type="button" class="button primary" slot="activate">Update firmware ↗</button><span slot="unsupported">Use desktop Chrome or Edge.</span><span slot="not-allowed">HTTPS is required.</span></esp-web-install-button><a class="download" href="./firmware/local-desk-ai.update.bin" download>Download update .bin</a></div></article>
+        <article class="card"><span class="index">SUPPORTED</span><h3>CrowPanel Advance 7-inch ESP32-S3</h3><p>Current repository target: ESP32-S3, 800 x 480 display, 16 MB flash profile, PSRAM, GT911 touch, microphone and speaker.</p><p><a href="https://www.elecrow.com/crowpanel-advance-7-hmi-esp32-ai-display-800x480-ai-ips-touch-screen.html">Open the Elecrow S3 product page &nearr;</a></p></article>
+        <article class="card"><span class="index">NOT COMPATIBLE</span><h3>CrowPanel Advanced 7-inch ESP32-P4</h3><p>The P4 model uses a different SoC, 1024 x 600 display and separate ESP32-C6 wireless architecture. It requires its own firmware and future repository.</p><p><a href="https://www.elecrow.com/crowpanel-advanced-7inch-esp32-p4-hmi-ai-display-1024x600-ips-touch-screen-with-wifi-6-compatible-with-arduino-lvgl-micropython.html">Open the Elecrow P4 product page &nearr;</a></p></article>
       </div>
-      <p id="browserStatus" class="muted" role="status">Browser flashing uses ESP Web Tools. The installer module is loaded only when enabled; direct binary downloads do not need it.</p>
-      <p id="releaseLinks" class="technical" hidden><a href="./firmware/SHA256SUMS.txt">SHA-256 checksums</a> · <a href="./firmware/build-info.json">Build metadata</a> · <a href="https://github.com/lepczynski-cloud/crowpanel_AI_assistant/blob/main/docs/WEB_INSTALL.md">Manual flashing &amp; recovery</a></p>
+      <div class="notice"><strong>Do not flash by product name alone.</strong> Check the SoC, display resolution and board revision. This binary is only for the S3 800 x 480 target described above.</div>
+    </section>
+
+    <section id="install" class="section">
+      <div class="section-heading"><div><p class="eyebrow">WEB INSTALLER</p><h2>Plug in. Flash. Configure.</h2></div><p id="releaseVersion" class="release" role="status">Checking latest build...</p></div>
+      <p class="section-intro">Install directly with desktop Chrome or Edge, or download a ready-to-flash binary. The firmware and this page are generated by the same verified Cloudflare Pages build.</p>
+      <ol class="steps"><li>Connect the supported S3 panel with a USB data cable.</li><li>If needed, hold BOOT, tap RESET and release BOOT.</li><li>Choose Factory or Update and follow the serial dialog.</li></ol>
+      <div class="flash-grid">
+        <article class="card flash"><p class="index">NEW DEVICE / RECOVERY</p><h3>Factory installation</h3><p>Writes the complete merged image at <code>0x0</code> and resets saved settings. Use it for a new panel, recovery or a deliberate clean start.</p><p id="factoryStatus" class="state" role="status">Checking firmware...</p><div id="factoryActions" class="flash-actions" hidden><button class="button primary enable" data-enable type="button">Enable browser installer</button><esp-web-install-button hidden manifest="./firmware/manifest.json"><button type="button" class="button primary" slot="activate">Install factory firmware &nearr;</button><span slot="unsupported">Use desktop Chrome or Edge.</span><span slot="not-allowed">HTTPS is required.</span></esp-web-install-button><a class="download" href="./firmware/local-desk-ai.factory.bin" download>Download factory .bin</a></div></article>
+        <article class="card flash"><p class="index">EXISTING DEVICE</p><h3>Update firmware</h3><p>Writes only the application at <code>0x10000</code>. Use it with this project's existing 16 MB partition layout and leave <strong>Erase device</strong> disabled to keep Wi-Fi, LocalAI, model and language settings.</p><p id="updateStatus" class="state" role="status">Checking firmware...</p><div id="updateActions" class="flash-actions" hidden><button class="button primary enable" data-enable type="button">Enable browser installer</button><esp-web-install-button hidden manifest="./firmware/manifest-update.json"><button type="button" class="button primary" slot="activate">Update firmware &nearr;</button><span slot="unsupported">Use desktop Chrome or Edge.</span><span slot="not-allowed">HTTPS is required.</span></esp-web-install-button><a class="download" href="./firmware/local-desk-ai.update.bin" download>Download update .bin</a></div></article>
+      </div>
+      <p id="browserStatus" class="muted" role="status">ESP Web Tools is loaded only after you enable the browser installer. Direct downloads do not need it.</p>
+      <p id="releaseLinks" class="technical" hidden><a href="./firmware/SHA256SUMS.txt">SHA-256 checksums</a> &middot; <a href="./firmware/build-info.json">Build metadata</a> &middot; <a href="https://github.com/lepczynski-cloud/crowpanel_AI_assistant/blob/main/docs/WEB_INSTALL.md">Manual flashing and recovery</a></p>
       <noscript><p class="notice">Enable JavaScript to check the published firmware and open the browser installer. You can also build from the GitHub source.</p></noscript>
     </section>
+
     <section id="setup" class="section">
-      <p class="eyebrow">AFTER FLASHING</p><h2>Make it work on your network.</h2><p class="section-intro">The panel is a local client. Install and run Ollama separately on your computer. Voice is optional; text and quick prompts work without it.</p>
+      <p class="eyebrow">LOCALAI BACKEND</p><h2>Start one official Docker service.</h2>
+      <p class="section-intro">The panel talks directly to LocalAI. This repository does not require a separate Ollama installation, Python Voice server or manually managed speech environment.</p>
       <div class="setup-grid">
-        <article class="card"><span class="index">STEP 01</span><h3>Start Ollama</h3><p>Install <a href="https://ollama.com/download">Ollama</a>, then download a model that fits your computer.</p><pre><code>ollama pull smollm2:latest
-ollama list</code></pre><p>Configure Ollama to listen on your private LAN (for example, <code>OLLAMA_HOST=0.0.0.0:11434</code>, then restart it). Restrict firewall access to trusted devices, ideally the panel IP. Never forward the port to the Internet.</p></article>
-        <article class="card"><span class="index">STEP 02</span><h3>Configure the panel</h3><p>Open Settings → Wi-Fi and enter your network details. Reconnect. In Servers, enter your computer's private IP or LAN hostname (no <code>http://</code>), Ollama port <code>11434</code> and Voice port <code>8080</code>. Pick the installed model in Assistant.</p><p>Use Settings → Health to verify the connection. Choose Type or Quick to start.</p></article>
-        <article class="card"><span class="index">STEP 03 / OPTIONAL</span><h3>Add voice on Windows</h3><p>Install Python 3.10–3.13 (3.12 recommended). Download and extract the Voice companion, then double-click <code>START_VOICE_SERVER.cmd</code>. It prepares a private environment and downloads local speech models on first run.</p><p id="voiceStatus" class="state" role="status">Checking companion package…</p><p id="voiceActions" hidden><a class="button secondary" href="./firmware/local-desk-ai-voice-windows.zip" download>Download Voice companion</a></p><p><a href="https://github.com/lepczynski-cloud/crowpanel_AI_assistant/blob/main/docs/VOICE_SETUP.md">Voice setup guide ↗</a></p></article>
+        <article class="card"><span class="index">STEP 01</span><h3>Start the official stack</h3><pre><code>curl -fsSL https://localai.io/install/docker-compose.yaml -o docker-compose.yaml
+docker compose up -d</code></pre><p>Open <code>http://localhost:8080</code> on the server. The Compose setup keeps runtime data in persistent volumes.</p></article>
+        <article class="card"><span class="index">STEP 02</span><h3>Install model capabilities</h3><pre><code>Chat:  gemma-4-e2b-it-qat-q4_0
+STT:   whisper-1
+TTS:   pocket-tts
+TTS voice: alba</code></pre><p>These are starting examples. Chat works without audio models. The camera can additionally use a vision model.</p></article>
+        <article class="card"><span class="index">STEP 03</span><h3>Connect the panel</h3><p>Enter the server private IP, port <code>8080</code>, optional API key and exact model IDs under Settings. Run Health, then test text, STT and TTS separately.</p><p><a href="https://github.com/lepczynski-cloud/crowpanel_AI_assistant/blob/main/docs/LOCALAI_DOCKER_SETUP.md">Full Docker guide &nearr;</a></p></article>
       </div>
-      <p class="notice"><strong>Privacy by design, not an Internet-facing service.</strong> Inference stays on your computer when configured locally. LAN traffic is plain HTTP and the local APIs have no project-level authentication. Keep the ports private. Model and software downloads need Internet access on first setup. Diagnostic recording is off by default.</p>
-      <article class="developer card"><div><p class="index">FOR MAKERS</p><h3>Prefer building it yourself?</h3><p>All source code, hardware variants and detailed instructions are on GitHub. Build the standard profile with PlatformIO, or choose another compatible hardware profile.</p><pre><code>pio run -e crowpanel_v12_local_ai
-pio run -e crowpanel_v12_local_ai -t upload</code></pre></div><a class="button secondary" href="https://github.com/lepczynski-cloud/crowpanel_AI_assistant">View source on GitHub ↗</a></article>
+      <div class="notice"><strong>Use a trusted LAN.</strong> Restrict port <code>8080</code> with a firewall. An API key controls access but does not encrypt the panel's HTTP traffic. The first container and model downloads still require Internet access.</div>
     </section>
+
+    <section id="language" class="section">
+      <p class="eyebrow">ENGLISH AND POLISH</p><h2>English is the easiest voice setup. Polish remains optional.</h2>
+      <div class="features">
+        <article class="card"><span class="index">ENGLISH</span><h3>Fastest starting point</h3><p>Use an English-capable chat model, <code>whisper-1</code>, and the Pocket TTS example with the <code>alba</code> voice.</p></article>
+        <article class="card"><span class="index">POLISH TEXT + STT</span><h3>Works independently of TTS</h3><p>Select Polish on the panel and use models that support Polish. The panel sends <code>pl</code> to transcription and asks the chat model to answer in Polish.</p></article>
+        <article class="card"><span class="index">POLISH TTS</span><h3>Choose a compatible voice model</h3><p>Install a LocalAI TTS configuration that explicitly supports Polish, then enter its model ID and optional voice. Text-only Polish does not require TTS.</p><p><a href="https://github.com/lepczynski-cloud/crowpanel_AI_assistant/blob/main/docs/POLISH_SETUP.md">Detailed Polish setup &nearr;</a></p></article>
+      </div>
+    </section>
+
+    <section class="section">
+      <p class="eyebrow">SHARED SERVER</p><h2>Simple for a few devices, not unlimited.</h2>
+      <div class="features">
+        <article class="card"><span class="index">CAPABILITY</span><h3>Different clients are fine</h3><p>Hardware type is not the constraint. A client needs compatible API routes and installed models. The S3 panel, camera and future P4 firmware can share the endpoint.</p></article>
+        <article class="card"><span class="index">CAPACITY</span><h3>Models compete for resources</h3><p>Concurrent chat, vision, STT and TTS use the same CPU, RAM and VRAM. Cold model loading can add latency and requests may queue.</p></article>
+        <article class="card"><span class="index">FAILURE DOMAIN</span><h3>One server is one dependency</h3><p>A shared backend is easier to maintain, but every connected device depends on it. Split workloads when capacity or availability becomes important.</p></article>
+      </div>
+    </section>
+
+    <section class="section developer">
+      <div><p class="eyebrow">BUILD FROM SOURCE</p><h2>PlatformIO remains available.</h2><pre><code>pio run -e crowpanel_v12_local_ai
+pio run -e crowpanel_v12_local_ai -t upload</code></pre><p>Cloudflare Pages compiles the same standard environment and publishes verified browser firmware after repository updates.</p></div>
+      <a class="button secondary" href="https://github.com/lepczynski-cloud/crowpanel_AI_assistant">Open GitHub repository &nearr;</a>
+    </section>
+
     <section id="projects" class="section">
       <p class="eyebrow">MORE FROM MY WORKBENCH</p><h2>Other projects to try.</h2>
       <div class="projects">
-        <article class="project card"><a href="https://crowpanel-rotary-buddy.lepczynski.it/"><img src="./assets/projects/rotary.webp" alt="Real CrowPanel Rotary Buddy device" loading="lazy"></a><div><h3>CrowPanel Rotary Buddy</h3><p>Desktop media controller and animated desk companion.</p><a href="https://crowpanel-rotary-buddy.lepczynski.it/">Explore project ↗</a></div></article>
-        <article class="project card"><a href="https://admintoolkit.lepczynski.it/"><img src="./assets/projects/admin.webp" alt="Actual Online Admin Toolkit dashboard" loading="lazy"></a><div><h3>Online Admin Toolkit</h3><p>Everyday DevOps, networking and admin tools in your browser.</p><a href="https://admintoolkit.lepczynski.it/">Explore tools ↗</a></div></article>
-        <article class="project card"><a href="https://asciicamera.lepczynski.it/"><img src="./assets/projects/ascii.webp" alt="Actual ASCII Camera Studio preview" loading="lazy"></a><div><h3>ASCII Camera Studio</h3><p>Turn camera input, images and video into ASCII art.</p><a href="https://asciicamera.lepczynski.it/">Open studio ↗</a></div></article>
+        <article class="project card"><a href="https://crowpanel-rotary-buddy.lepczynski.it/"><img src="./assets/projects/rotary.webp" alt="Real CrowPanel Rotary Buddy device" loading="lazy"></a><div><h3>CrowPanel Rotary Buddy</h3><p>Desktop media controller and animated desk companion.</p><a href="https://crowpanel-rotary-buddy.lepczynski.it/">Explore project &nearr;</a></div></article>
+        <article class="project card"><a href="https://admintoolkit.lepczynski.it/"><img src="./assets/projects/admin.webp" alt="Actual Online Admin Toolkit dashboard" loading="lazy"></a><div><h3>Online Admin Toolkit</h3><p>Everyday DevOps, networking and admin tools in your browser.</p><a href="https://admintoolkit.lepczynski.it/">Explore tools &nearr;</a></div></article>
+        <article class="project card"><a href="https://asciicamera.lepczynski.it/"><img src="./assets/projects/ascii.webp" alt="Actual ASCII Camera Studio preview" loading="lazy"></a><div><h3>ASCII Camera Studio</h3><p>Turn camera input, images and video into ASCII art.</p><a href="https://asciicamera.lepczynski.it/">Open studio &nearr;</a></div></article>
       </div>
-      <div class="more"><a href="https://esp32-admin-toolkit.lepczynski.it/">ESP32 Admin Pocket Toolkit ↗</a><a href="https://pocket-arcade.lepczynski.it/">CrowPanel Pocket Arcade ↗</a><a href="https://github.com/lepczynski-cloud/ESP32-PC-Control-Deck">ESP32 PC Control Deck ↗</a><a href="https://github.com/lepczynski-cloud">All projects on GitHub ↗</a></div>
+      <div class="more"><a href="https://esp32-admin-toolkit.lepczynski.it/">ESP32 Admin Pocket Toolkit &nearr;</a><a href="https://pocket-arcade.lepczynski.it/">CrowPanel Pocket Arcade &nearr;</a><a href="https://github.com/lepczynski-cloud/ESP32-PC-Control-Deck">ESP32 PC Control Deck &nearr;</a><a href="https://github.com/lepczynski-cloud">All projects on GitHub &nearr;</a></div>
     </section>
   </main>
-  <footer class="wrap footer"><span>Local Desk AI · Independent open-source project by Wojciech Lepczyński</span><div><a href="https://lepczynski.it/">Blog</a><a href="https://www.youtube.com/@WojciechLepczynski">YouTube</a><a href="https://github.com/lepczynski-cloud/crowpanel_AI_assistant">GitHub</a></div></footer>
+
+  <footer class="wrap footer"><span>Local Desk AI &middot; Independent open-source project by Wojciech Lepczyński</span><div><a href="https://lepczynski.it/">Blog</a><a href="https://www.youtube.com/@WojciechLepczynski">YouTube</a><a href="https://github.com/lepczynski-cloud/crowpanel_AI_assistant">GitHub</a></div></footer>
 </body>
 </html>

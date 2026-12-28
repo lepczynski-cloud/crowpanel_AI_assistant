@@ -5,49 +5,31 @@ Thumbs.db
 # IDE
 .vscode/
 .idea/
+cmake-build-*/
 
-# Arduino / ESP32 build files
+# Arduino / ESP32 build output
 build/
 .pio/
+.pioenvs/
+.piolibdeps/
+.platformio/
 *.bin
 *.elf
 *.map
+*.hex
 
-# Temporary files
+# Temporary and cache files
 *.tmp
 *.log
 *~
-
-# Local secrets
-secrets.h
-arduino_secrets.h
-
-# Additional IDE output
-cmake-build-*/
-
-# Additional PlatformIO output
-.pioenvs/
-.piolibdeps/
-*.hex
-
-# Explicit local secrets
-include/secrets.h
-
-# Python runtime and downloaded local models
 __pycache__/
 *.py[cod]
-server/.venv/
-server/__pycache__/
-server/debug/
-server/models/
-server/*.wav
-server/*.tmp
-# Build cache and generated web releases
 .build-venv/
-.platformio/
-web/firmware/
 
-# Private environment and credential files
+# Local secrets and private configuration
+secrets.h
+arduino_secrets.h
+include/secrets.h
 .env
 .env.*
 !.env.example
@@ -55,6 +37,12 @@ web/firmware/
 *.key
 *.p12
 *.pfx
+
+# Generated website release files
+web/firmware/
+
+# Local runtime/model data must stay outside the repository
+localai-runtime/
+models/
 *.wav
 *.onnx
-server/voice_server.local.ps1

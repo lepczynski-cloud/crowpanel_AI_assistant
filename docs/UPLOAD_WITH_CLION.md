@@ -1,24 +1,24 @@
 # Upload with CLion and PlatformIO
 
-This repository is a PlatformIO project and can be opened directly in CLion.
+This repository is a PlatformIO project for the CrowPanel Advance 7-inch ESP32-S3, 800 x 480. It is not a build target for the 1024 x 600 ESP32-P4 panel.
 
 ## Required tools
 
 - CLion
 - PlatformIO plugin or PlatformIO Core
-- Git installed and visible in `PATH`
-- a USB driver for the ESP32-S3 serial port when required by Windows
+- Git in `PATH`
+- an ESP32-S3 USB driver when required by Windows
 
 ## Open the project
 
 1. Start CLion.
-2. Select `File > Open`.
+2. Select **File > Open**.
 3. Choose the project folder or `platformio.ini`.
-4. Let PlatformIO install the declared dependencies.
+4. Allow PlatformIO to install the pinned dependencies.
 
-## First-boot defaults
+## Optional first-boot defaults
 
-If you prefer compile-time first-boot defaults, optionally copy:
+Copy:
 
 ```text
 include/secrets.example.h
@@ -30,29 +30,33 @@ to:
 include/secrets.h
 ```
 
-Set initial values:
+Example:
 
 ```cpp
 #define WIFI_SSID "YOUR_WIFI_NAME"
 #define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
-#define DEFAULT_AI_HOST ""  // Enter your server in Settings
-#define DEFAULT_OLLAMA_MODEL "smollm2:latest"
+#define DEFAULT_AI_HOST ""
+#define DEFAULT_LOCALAI_PORT 8080
+#define DEFAULT_LOCALAI_API_KEY ""
+#define DEFAULT_CHAT_MODEL "gemma-4-e2b-it-qat-q4_0"
+#define DEFAULT_STT_MODEL "whisper-1"
+#define DEFAULT_TTS_MODEL "pocket-tts"
+#define DEFAULT_TTS_VOICE "alba"
 ```
 
-`include/secrets.h` is ignored by Git. Starting with 0.5.0, the SSID and password are only first-boot defaults. Wi-Fi, server host, both ports, model, language, and TTS can all be changed from the Wi-Fi, Servers, and Assistant tabs and are stored in ESP32 NVS.
+`include/secrets.h` is ignored by Git. These values are only first-boot defaults. Runtime settings can be edited on the touchscreen and stored in NVS.
 
-## Main assistant
-
-The tested main target is:
+## Build and upload
 
 ```bash
+pio run -e crowpanel_v12_local_ai
 pio run -e crowpanel_v12_local_ai -t upload
 pio device monitor -b 115200
 ```
 
-Do not run `erase` during a normal upgrade. This preserves the saved host, ports, model, TTS state, and any new on-device Wi-Fi settings.
+Do not erase flash during a normal update when you want to keep Wi-Fi and LocalAI settings.
 
-## Alternate targets
+## Alternative S3 targets
 
 ```text
 crowpanel_v12_local_ai_touch_0x14       alternate GT911 touch address
@@ -60,19 +64,15 @@ crowpanel_v12_local_ai_mic_pdm          alternate two-wire/PDM microphone
 crowpanel_v12_local_ai_mic_pdm_touch_0x14
 ```
 
-The normal `S1=0 / S0=0` MIC & SPK profile has been confirmed on the tested unit. Use an alternate target only for a specific hardware diagnosis.
+The normal `S1=0 / S0=0` MIC & SPK profile has been confirmed on the tested unit. Use an alternative target only for a specific hardware diagnosis.
 
 ## Clean a stale PlatformIO cache
 
-When PlatformIO attempts to reuse an obsolete platform package, close CLion and run in PowerShell:
+Close CLion and run in PowerShell:
 
 ```powershell
 Remove-Item -Recurse -Force "$env:USERPROFILE\.platformio\.cache"
 Remove-Item -Recurse -Force "$env:USERPROFILE\.platformio\platforms\espressif32*"
 ```
 
-Reopen the project and build:
-
-```bash
-pio run -e crowpanel_v12_local_ai
-```
+Reopen the project and build again.
