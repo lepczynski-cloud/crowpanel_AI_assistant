@@ -2,6 +2,20 @@
 
 All notable project changes are documented here.
 
+## 0.6.4 - Restore Cloudflare Pages build entrypoint
+
+### Fixed
+
+- Restored the original Cloudflare Pages build command, `bash scripts/build_pages.sh`.
+- Reversed the accidental build-script rename that caused existing Cloudflare deployments to fail before compilation started.
+- Kept Cloudflare Pages as the only automatic website and firmware builder; no GitHub Actions or GitHub runners are included.
+- Kept browser-installable factory and app-only update firmware generation in the same Cloudflare build.
+
+### Preserved
+
+- Local PlatformIO compilation remains available.
+- The LocalAI Docker backend, website, device photos, related-project images and links remain unchanged.
+
 ## 0.6.3 - Shared LocalAI backend
 
 ### Changed
@@ -13,7 +27,7 @@ All notable project changes are documented here.
 - Documented the official LocalAI Docker Compose workflow, shared-server limits, English setup and a separate Polish guide.
 - Clarified that this repository targets the 800 x 480 ESP32-S3 product and is not compatible with the 1024 x 600 ESP32-P4 product.
 - Added one `VERSION` file shared by firmware, web manifests and release metadata.
-- Kept Cloudflare Pages as the only automatic website and firmware builder, using `bash scripts/build_site.sh` with output in `web/`.
+- Kept Cloudflare Pages as the only automatic website and firmware builder, with output in `web/`.
 - Kept local PlatformIO compilation and upload.
 - Updated the website and README while retaining the existing device gallery, project previews, related-project links and author links.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cloudflare Pages build command: bash scripts/build_site.sh
+# Cloudflare Pages build command: bash scripts/build_pages.sh
 # Output directory: web
 # Build and validate the ESP32-S3 firmware before deploying the complete website.
 set -Eeuo pipefail

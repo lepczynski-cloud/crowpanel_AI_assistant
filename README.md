@@ -14,10 +14,11 @@ Local Desk AI Assistant is a local-first touchscreen assistant for the **Elecrow
 
 > This repository targets the ESP32-S3 product only. Do not flash this firmware to the similarly named ESP32-P4 panel.
 
-## Release 0.6.3
+## Release 0.6.4
 
-This release replaces the separate Ollama and custom Voice-server workflow with one LocalAI API running in Docker while preserving the existing website, device gallery, related-project links and browser installer workflow.
+This release keeps the shared LocalAI Docker architecture and restores the original Cloudflare Pages build entrypoint used by the project.
 
+- restored `bash scripts/build_pages.sh` for automatic Cloudflare website and firmware builds;
 - one LocalAI address and optional API key for chat, STT and TTS;
 - official LocalAI Docker Compose setup as the primary installation path;
 - English-first voice example and a separate Polish guide;
@@ -286,7 +287,7 @@ Use these Cloudflare Pages settings:
 
 | Setting | Value |
 |---|---|
-| Build command | `bash scripts/build_site.sh` |
+| Build command | `bash scripts/build_pages.sh` |
 | Build output directory | `web` |
 | Root directory | Repository root, normally blank |
 
@@ -341,7 +342,7 @@ The old Ollama model tag is not migrated because it does not guarantee a matchin
 ```text
 backend/                         optional LocalAI startup helpers
 include/                         board configuration and release version
-scripts/build_site.sh            Cloudflare Pages build entrypoint
+scripts/build_pages.sh            Cloudflare Pages build entrypoint
 scripts/generate_version.py      shared firmware and website version generator
 src/main.cpp                     CrowPanel S3 firmware
 tools/                           firmware export and release verification
