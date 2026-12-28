@@ -101,7 +101,7 @@ After installation, copy the exact IDs returned by:
 curl http://localhost:8080/v1/models
 ```
 
-The panel health screen checks the configured IDs against this list.
+The panel health screen checks the configured IDs against this list, not actual inference. A listed model is not a guarantee of a successful generation. An HTTP response with a chat error is shown as Check, not Offline.
 
 ## 6. Test each API independently
 
@@ -112,8 +112,14 @@ curl http://localhost:8080/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
     "model": "gemma-4-e2b-it-qat-q4_0",
-    "messages": [{"role": "user", "content": "Reply with OK"}],
-    "stream": false
+    "messages": [
+      {"role": "system", "content": "Always answer in clear, natural English. English is the default language. Be concise enough for an 800x480 desk display unless the user explicitly asks for detail. Do not switch languages unless asked."},
+      {"role": "user", "content": "Reply with OK"}
+    ],
+    "stream": false,
+    "temperature": 0.6,
+    "max_tokens": 768,
+    "metadata": {"enable_thinking": "false"}
   }'
 ```
 
@@ -250,6 +256,16 @@ Guest Wi-Fi client isolation can allow internet access while blocking communicat
 ### API works but a model is missing
 
 Copy the exact identifier returned by `/v1/models`. Display names and gallery names are not always identical to the API model ID.
+
+### LocalAI is online but chat returns no answer
+
+1. Verify the exact configured chat model ID using `/v1/models`, even when the LocalAI WebUI has a different default model.
+2. Run the chat API example above with that model ID. Check `choices[0].message.content`, `choices[0].finish_reason` and `usage` in the JSON reply. If an API key is enabled, include the same `Authorization: Bearer ...` header used by the panel.
+3. An empty content field with `finish_reason: length` or a populated `reasoning_content` can mean that the entire token budget was spent before a visible answer was generated. Firmware 0.6.5 requests `metadata.enable_thinking: "false"` and 768 tokens, then retries once with 1536 tokens when appropriate. Model/backend support for that metadata depends on the LocalAI version.
+4. If the response is still empty, inspect `docker compose logs --tail=100` from the directory containing the Compose file. Try the same API request with a known working instruction model, or disable thinking in the selected model configuration if appropriate. Recent LocalAI versions support `reasoning: {disable: true}` in the model YAML; restart LocalAI after modifying the configuration. This model-level setting affects every client using that model, not just the panel. See the [LocalAI model configuration documentation](https://localai.io/docs/models/model-configuration/).
+5. The panel's serial monitor at 115200 baud reports HTTP status, finish reason, content length and token counts. It does not print the private conversation or API key.
+
+Health checks `/v1/models` only. If the last generation failed, the panel remains in Check until a successful generation or changed settings. Voice transcription can still work independently.
 
 ### The first request is slow
 

@@ -26,7 +26,7 @@ static CrowPanelDisplay& gfx = panel;
 static Preferences preferences;
 
 static constexpr const char* APP_NAME = "Local Desk AI";
-static constexpr const char* APP_VERSION = LOCAL_DESK_AI_VERSION;
+static constexpr const char* APP_VERSION = LOCAL_DESK_AI_RELEASE_VERSION;
 static constexpr const char* PROJECT_OWNER = "lepczynski-cloud";
 static constexpr const char* PROJECT_URL = "github.com/lepczynski-cloud/crowpanel_AI_assistant";
 
@@ -55,6 +55,9 @@ static constexpr i2s_port_t MIC_I2S_PORT = I2S_NUM_0;
 static constexpr i2s_port_t SPEAKER_I2S_PORT = I2S_NUM_1;
 static constexpr size_t WAV_HEADER_BYTES = 44;
 static constexpr uint32_t AI_TIMEOUT_MS = 60000;
+static constexpr uint16_t CHAT_MAX_TOKENS = 768;
+static constexpr uint16_t CHAT_RETRY_MAX_TOKENS = 1536;
+static constexpr size_t MAX_CHAT_RESPONSE_BYTES = 64U * 1024U;
 static constexpr uint16_t TOUCH_DEBOUNCE_MS = 180;
 static constexpr uint32_t HEALTH_LOCALAI_TIMEOUT_MS = 6500;
 static constexpr size_t MAX_MODELS_RESPONSE_BYTES = 64U * 1024U;
@@ -150,6 +153,7 @@ enum class ServiceState : uint8_t {
   Checking,
   Ok,
   Optional,
+  Warning,
   Failed
 };
 
@@ -157,8 +161,10 @@ struct RuntimeHealth {
   bool wifiChecked = false;
   bool wifiOk = false;
   bool localAiChecked = false;
-  bool localAiHttpOk = false;
-  bool chatModelReady = false;
+  bool localAiHttpOk = false;  // A response was received from the shared API.
+  bool modelsListed = false;   // The latest model-list response was valid.
+  bool chatModelReady = false; // Configured ID was listed or generated an answer.
+  bool chatRequestFailed = false; // Last generation failed; not an offline signal.
   bool voiceChecked = false;
   bool voiceHttpOk = false;  // Configured STT model is listed by LocalAI.
   bool voiceTtsChecked = false;
@@ -322,6 +328,7 @@ static uint16_t serviceColor(ServiceState state) {
     case ServiceState::Checking:
       return COLOR_ACCENT;
     case ServiceState::Optional:
+    case ServiceState::Warning:
       return COLOR_WARNING;
     case ServiceState::Failed:
       return COLOR_ERROR;
@@ -339,6 +346,8 @@ static String serviceLabel(ServiceState state) {
       return "Checking";
     case ServiceState::Optional:
       return "Optional";
+    case ServiceState::Warning:
+      return "Check";
     case ServiceState::Failed:
       return "Offline";
     case ServiceState::Unknown:
@@ -742,7 +751,13 @@ static void drawSoftHeader(const String& title, const String& subtitle) {
   gfx.drawRoundRect(701, 15, 76, 30, 15, versionEdge);
   useUiFont(UiFont::Small);
   gfx.setTextColor(COLOR_ACCENT, versionFill);
-  const String version = String("v") + APP_VERSION;
+  String version = String("v") + APP_VERSION;
+  // The user-facing version is the release, never the source revision.
+  // Also keep future, longer release names inside the capsule.
+  if (gfx.textWidth(version) > 64) useUiFont(UiFont::Micro);
+  while (version.length() > 3 && gfx.textWidth(version) > 64) {
+    version.remove(version.length() - 1);
+  }
   gfx.setCursor(739 - gfx.textWidth(version) / 2,
                 15 + (30 - gfx.fontHeight()) / 2);
   gfx.print(version);
@@ -817,9 +832,14 @@ static String publicWifiDetail() {
 }
 
 static String publicLocalAiDetail() {
-  if (bootLocalAiState == ServiceState::Ok) return "Chat model ready";
+  if (bootLocalAiState == ServiceState::Ok) return "Chat available";
   if (bootLocalAiState == ServiceState::Checking) return "Checking LocalAI";
-  if (bootLocalAiState == ServiceState::Failed) return "Check server or model";
+  if (bootLocalAiState == ServiceState::Warning) {
+    if (runtimeHealth.chatRequestFailed) return "API online, chat error";
+    if (!runtimeHealth.modelsListed) return "API online, check models";
+    return "Chat model not listed";
+  }
+  if (bootLocalAiState == ServiceState::Failed) return "No API response";
   return "Waiting for LocalAI";
 }
 
@@ -1208,14 +1228,19 @@ static ServiceState stateFromHealth(bool checked, bool ok, bool optional = false
 
 static bool coreReady() {
   return runtimeHealth.wifiOk && runtimeHealth.localAiHttpOk &&
-         runtimeHealth.chatModelReady;
+         runtimeHealth.chatModelReady && !runtimeHealth.chatRequestFailed;
+}
+
+static ServiceState localAiServiceState() {
+  if (!runtimeHealth.localAiChecked) return ServiceState::Unknown;
+  if (!runtimeHealth.wifiOk || !runtimeHealth.localAiHttpOk) return ServiceState::Failed;
+  if (!runtimeHealth.chatModelReady || runtimeHealth.chatRequestFailed) return ServiceState::Warning;
+  return ServiceState::Ok;
 }
 
 static void updateBootFromHealth() {
   bootWifiState = stateFromHealth(runtimeHealth.wifiChecked, runtimeHealth.wifiOk);
-  bootLocalAiState = stateFromHealth(
-      runtimeHealth.localAiChecked,
-      runtimeHealth.localAiHttpOk && runtimeHealth.chatModelReady);
+  bootLocalAiState = localAiServiceState();
   bootVoiceState = stateFromHealth(runtimeHealth.voiceChecked,
                                    runtimeHealth.voiceHttpOk, true);
   bootWifiDetail = runtimeHealth.wifiDetail;
@@ -1225,16 +1250,22 @@ static void updateBootFromHealth() {
 
 static void updateServiceStatusFromHealth() {
   updateBootFromHealth();
-  if (coreReady() && runtimeHealth.voiceHttpOk) {
-    serviceStatus = "Ready. LocalAI chat and speech recognition are available.";
+  if (!runtimeHealth.wifiOk) {
+    serviceStatus = "Wi-Fi is offline. Open Settings > Wi-Fi to review the saved network.";
+  } else if (coreReady() && runtimeHealth.voiceHttpOk) {
+    serviceStatus = "Ready. LocalAI chat and speech recognition models are available.";
   } else if (coreReady()) {
     serviceStatus = "Ready for Type and Quick. Configure an STT model for Voice.";
-  } else if (runtimeHealth.localAiHttpOk) {
-    serviceStatus = "LocalAI is online, but the configured chat model is not listed.";
-  } else if (runtimeHealth.wifiOk) {
-    serviceStatus = "Wi-Fi is online, but LocalAI is not reachable yet.";
+  } else if (!runtimeHealth.localAiChecked) {
+    serviceStatus = "Wi-Fi is online. Run Health to check LocalAI.";
+  } else if (!runtimeHealth.localAiHttpOk) {
+    serviceStatus = "No API response. Check LocalAI, the network and server logs.";
+  } else if (runtimeHealth.chatRequestFailed) {
+    serviceStatus = "LocalAI API online. Last chat failed. Try Type or check the server logs.";
+  } else if (!runtimeHealth.modelsListed) {
+    serviceStatus = "LocalAI responded, but the model list is unavailable. Check the API key and server.";
   } else {
-    serviceStatus = "Wi-Fi is offline. Open Settings > Wi-Fi to review the saved network.";
+    serviceStatus = "LocalAI API online, but the configured chat model is not listed.";
   }
 }
 
@@ -1551,13 +1582,16 @@ static void drawSpokenReplySelector(int16_t y) {
 }
 
 static String localServicesSummary() {
-  const String api = runtimeHealth.localAiHttpOk ? "API OK" : "API check";
-  const String chat = runtimeHealth.chatModelReady ? "chat OK" : "chat missing";
+  const String api = runtimeHealth.localAiHttpOk ? "API online" : "API check";
+  const String chat = runtimeHealth.chatRequestFailed ? "chat error" :
+      (runtimeHealth.chatModelReady ? "chat available" :
+       (runtimeHealth.modelsListed ? "chat missing" : "chat check"));
   return api + " / " + chat;
 }
 
 static String modelServicesSummary() {
-  return String("Chat ") + (runtimeHealth.chatModelReady ? "OK" : "missing") +
+  return String("Chat ") + (runtimeHealth.chatRequestFailed ? "error" :
+          (runtimeHealth.chatModelReady ? "OK" : (runtimeHealth.modelsListed ? "missing" : "check"))) +
          " / STT " + (runtimeHealth.voiceHttpOk ? "OK" : "missing") +
          " / TTS " + (runtimeHealth.voiceTtsOk ? "OK" : "optional");
 }
@@ -2341,104 +2375,6 @@ static bool playWavStream(Stream& stream, String& error) {
   return true;
 }
 
-static bool localAiGenerate(const String& prompt, String& answer, String& error) {
-  if (WiFi.status() != WL_CONNECTED) {
-    error = "Wi-Fi is not connected";
-    return false;
-  }
-  if (settings.aiHost.length() == 0) {
-    error = "Configure the LocalAI host in Settings";
-    return false;
-  }
-  if (settings.chatModel.length() == 0) {
-    error = "Configure a chat model in Settings";
-    return false;
-  }
-
-  WiFiClient client;
-  HTTPClient http;
-  if (!http.begin(client, localAiUrl("/v1/chat/completions"))) {
-    error = "Cannot prepare the LocalAI chat request";
-    return false;
-  }
-  http.setConnectTimeout(7000);
-  http.setTimeout(AI_TIMEOUT_MS);
-  http.setReuse(false);
-  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
-  http.addHeader("Content-Type", "application/json");
-  http.addHeader("Accept", "application/json");
-  http.addHeader("Connection", "close");
-  if (settings.apiKey.length() > 0) {
-    http.addHeader("Authorization", "Bearer " + settings.apiKey);
-  }
-
-  DynamicJsonDocument request(2304 + prompt.length() +
-                              settings.chatModel.length());
-  request["model"] = settings.chatModel;
-  request["stream"] = false;
-  request["temperature"] = 0.6;
-  request["max_tokens"] = 180;
-  JsonArray messages = request.createNestedArray("messages");
-  JsonObject systemMessage = messages.createNestedObject();
-  systemMessage["role"] = "system";
-  systemMessage["content"] = responseSystemPrompt();
-  JsonObject userMessage = messages.createNestedObject();
-  userMessage["role"] = "user";
-  userMessage["content"] = prompt;
-  if (request.overflowed()) {
-    http.end();
-    error = "Not enough memory to prepare the request";
-    return false;
-  }
-
-  String body;
-  serializeJson(request, body);
-  const int code = http.POST(body);
-  if (code <= 0) {
-    String tcpDetail;
-    rawTcpConnect(settings.aiHost, settings.localAiPort, 5000, tcpDetail);
-    error = "LocalAI request failed: " + httpStatusText(code) +
-            " | local TCP " + tcpDetail +
-            ". Open Settings > Health for details.";
-    http.end();
-    return false;
-  }
-
-  const String payload = http.getString();
-  http.end();
-  if (code < 200 || code >= 300) {
-    error = "LocalAI chat HTTP " + String(code) + ": " +
-            trimToWidth(payload, 150);
-    return false;
-  }
-
-  DynamicJsonDocument response(12288);
-  const DeserializationError jsonError = deserializeJson(response, payload);
-  if (jsonError) {
-    error = "Cannot parse LocalAI chat JSON: " + String(jsonError.c_str());
-    return false;
-  }
-
-  JsonVariant content = response["choices"][0]["message"]["content"];
-  if (content.is<const char*>()) {
-    answer = String(content.as<const char*>());
-  } else if (content.is<JsonArray>()) {
-    for (JsonVariant part : content.as<JsonArray>()) {
-      const String partText = String(part["text"] | "");
-      if (partText.length() > 0) {
-        if (answer.length() > 0) answer += "\n";
-        answer += partText;
-      }
-    }
-  }
-  answer.trim();
-  if (answer.length() == 0) {
-    error = "LocalAI returned an empty chat response";
-    return false;
-  }
-  return true;
-}
-
 static uint8_t* allocateRequestBuffer(size_t size) {
   uint8_t* data = static_cast<uint8_t*>(
       heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
@@ -2512,6 +2448,194 @@ class ReadOnlyBufferStream final : public Stream {
   size_t size_;
   size_t offset_ = 0;
 };
+
+// Only use visible assistant content, never reasoning_content as an answer.
+// A reasoning-only response may be valid JSON but contain no final answer.
+static bool parseChatPayload(char* payload, size_t length, String& answer,
+                             String& error, bool& retryWithMoreTokens) {
+  retryWithMoreTokens = false;
+  answer = "";
+  StaticJsonDocument<512> filter;
+  filter["choices"][0]["message"]["content"] = true;
+  filter["choices"][0]["message"]["reasoning_content"] = true;
+  filter["choices"][0]["message"]["reasoning"] = true;
+  filter["choices"][0]["finish_reason"] = true;
+  filter["usage"]["completion_tokens"] = true;
+  filter["usage"]["completion_tokens_details"]["reasoning_tokens"] = true;
+  filter["error"] = true;
+  DynamicJsonDocument response(8192);
+  const DeserializationError jsonError = deserializeJson(
+      response, payload, length, DeserializationOption::Filter(filter));
+  if (jsonError) {
+    error = "Invalid LocalAI chat JSON: " + String(jsonError.c_str());
+    return false;
+  }
+  if (!response["error"].isNull()) {
+    error = "LocalAI returned an API error. Check server logs.";
+    return false;
+  }
+  JsonObjectConst choice = response["choices"][0].as<JsonObjectConst>();
+  if (choice.isNull()) {
+    error = "LocalAI response has no chat choice. Check server logs.";
+    return false;
+  }
+  JsonVariantConst content = choice["message"]["content"];
+  if (content.is<const char*>()) {
+    answer = String(content.as<const char*>());
+  } else if (content.is<JsonArrayConst>()) {
+    for (JsonVariantConst part : content.as<JsonArrayConst>()) {
+      const char* text = part.is<const char*>() ? part.as<const char*>() : (part["text"] | "");
+      if (text != nullptr && text[0] != '\0') {
+        if (answer.length() > 0) answer += "\n";
+        answer += text;
+      }
+    }
+  }
+  answer.trim();
+  const String finishReason = choice["finish_reason"] | "";
+  const bool hitLimit = finishReason == "length";
+  const char* reasoningContent = choice["message"]["reasoning_content"] | "";
+  const char* reasoning = choice["message"]["reasoning"] | "";
+  const unsigned completionTokens = response["usage"]["completion_tokens"] | 0U;
+  const unsigned reasoningTokens = response["usage"]["completion_tokens_details"]["reasoning_tokens"] | 0U;
+  const bool hadReasoning = reasoningContent[0] != '\0' || reasoning[0] != '\0' || reasoningTokens > 0;
+  // Log only diagnostics, not the prompt, response, reasoning or API key.
+  Serial.printf("LocalAI chat: finish=%s, content_bytes=%u, reasoning=%s, completion_tokens=%u, reasoning_tokens=%u\n",
+                hitLimit ? "length" : (finishReason == "stop" ? "stop" : "other"),
+                static_cast<unsigned>(answer.length()), hadReasoning ? "yes" : "no",
+                completionTokens, reasoningTokens);
+  if (answer.length() > 0) return true;
+  retryWithMoreTokens = hitLimit || hadReasoning;
+  if (hitLimit) {
+    error = "Chat token limit reached without an answer. Disable model thinking in LocalAI.";
+  } else if (hadReasoning) {
+    error = "LocalAI returned reasoning only. Disable model thinking in LocalAI.";
+  } else {
+    error = "LocalAI returned no answer (HTTP 200). Check the model and server logs.";
+  }
+  return false;
+}
+
+static bool localAiChatAttempt(const String& prompt, uint16_t maxTokens,
+                               String& answer, String& error, int& httpCode,
+                               bool& retryWithMoreTokens) {
+  retryWithMoreTokens = false;
+  httpCode = 0;
+  WiFiClient client;
+  HTTPClient http;
+  if (!http.begin(client, localAiUrl("/v1/chat/completions"))) {
+    error = "Cannot prepare the LocalAI chat request";
+    return false;
+  }
+  http.setConnectTimeout(7000);
+  http.setTimeout(AI_TIMEOUT_MS);
+  http.setReuse(false);
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("Accept", "application/json");
+  http.addHeader("Connection", "close");
+  if (settings.apiKey.length() > 0) {
+    http.addHeader("Authorization", "Bearer " + settings.apiKey);
+  }
+
+  String body;
+  {
+    DynamicJsonDocument request(2560 + prompt.length() + settings.chatModel.length());
+    request["model"] = settings.chatModel;
+    request["stream"] = false;
+    request["temperature"] = 0.6;
+    request["max_tokens"] = maxTokens;
+    // LocalAI supports per-request metadata. This does not change settings
+    // for other clients sharing the same server. Older backends may ignore it.
+    request.createNestedObject("metadata")["enable_thinking"] = "false";
+    JsonArray messages = request.createNestedArray("messages");
+    JsonObject systemMessage = messages.createNestedObject();
+    systemMessage["role"] = "system";
+    systemMessage["content"] = responseSystemPrompt();
+    JsonObject userMessage = messages.createNestedObject();
+    userMessage["role"] = "user";
+    userMessage["content"] = prompt;
+    if (request.overflowed() || serializeJson(request, body) == 0) {
+      http.end();
+      error = "Not enough memory to prepare the request";
+      return false;
+    }
+  }
+  httpCode = http.POST(body);
+  Serial.printf("LocalAI chat HTTP: %d (max_tokens=%u)\n", httpCode,
+                static_cast<unsigned>(maxTokens));
+  if (httpCode <= 0) {
+    error = "LocalAI chat request failed: " + httpStatusText(httpCode);
+    http.end();
+    return false;
+  }
+  if (httpCode < 200 || httpCode >= 300) {
+    error = "LocalAI chat HTTP " + String(httpCode);
+    if (httpCode == 401 || httpCode == 403) error += ": check API key";
+    else if (httpCode == 404) error += ": check model ID and endpoint";
+    else if (httpCode == 400) error += ": check model configuration";
+    else error += ": check server logs";
+    http.end();
+    return false;
+  }
+
+  const int declaredSize = http.getSize();
+  if (declaredSize > static_cast<int>(MAX_CHAT_RESPONSE_BYTES)) {
+    http.end();
+    error = "LocalAI chat response exceeds 64 KiB";
+    return false;
+  }
+  const size_t capacity = declaredSize >= 0 ? static_cast<size_t>(declaredSize) : MAX_CHAT_RESPONSE_BYTES;
+  uint8_t* data = allocateRequestBuffer(capacity + 1U);
+  if (data == nullptr) {
+    http.end();
+    error = "Not enough memory to receive the chat response";
+    return false;
+  }
+  BoundedBufferSink sink(data, capacity);
+  const int copied = http.writeToStream(&sink);
+  http.end();
+  const size_t received = sink.size();
+  bool ok = false;
+  if (sink.overflowed()) {
+    error = "LocalAI chat response exceeds its size limit";
+  } else if (copied < 0 || (declaredSize >= 0 && received != capacity)) {
+    error = "Incomplete LocalAI chat response. Check server logs.";
+  } else if (received == 0) {
+    error = "LocalAI returned an empty HTTP body";
+  } else {
+    data[received] = 0;
+    ok = parseChatPayload(reinterpret_cast<char*>(data), received, answer, error, retryWithMoreTokens);
+  }
+  free(data);
+  return ok;
+}
+
+static bool localAiGenerate(const String& prompt, String& answer, String& error,
+                            int& httpCode) {
+  httpCode = 0;
+  if (WiFi.status() != WL_CONNECTED) {
+    error = "Wi-Fi is not connected";
+    return false;
+  }
+  if (settings.aiHost.length() == 0) {
+    error = "Configure the LocalAI host in Settings";
+    return false;
+  }
+  if (settings.chatModel.length() == 0) {
+    error = "Configure a chat model in Settings";
+    return false;
+  }
+  bool retryWithMoreTokens = false;
+  if (localAiChatAttempt(prompt, CHAT_MAX_TOKENS, answer, error, httpCode, retryWithMoreTokens)) {
+    return true;
+  }
+  if (!retryWithMoreTokens || WiFi.status() != WL_CONNECTED) return false;
+  // One bounded retry only for a valid, empty completion with evidence of a
+  // token limit or reasoning. Do not retry HTTP or transport errors blindly.
+  showBlockingStatus("Retrying local chat", "The model returned no final answer. Trying once with a larger token budget.");
+  return localAiChatAttempt(prompt, CHAT_RETRY_MAX_TOKENS, answer, error, httpCode, retryWithMoreTokens);
+}
 
 static bool speechToText(const AudioBuffer& audio, String& transcript,
                          String& error, bool& serviceReachable) {
@@ -2731,8 +2855,10 @@ static bool modelListContains(JsonArrayConst data, const String& requested) {
 static bool parseLocalAiModels(int code, const String& payload,
                                const String& transportError) {
   runtimeHealth.localAiChecked = true;
-  runtimeHealth.localAiHttpOk = false;
+  runtimeHealth.localAiHttpOk = code > 0;
+  runtimeHealth.modelsListed = false;
   runtimeHealth.chatModelReady = false;
+  // A model-list check does not prove that the previous generation issue is fixed.
   runtimeHealth.voiceChecked = true;
   runtimeHealth.voiceHttpOk = false;
   runtimeHealth.voiceTtsChecked = true;
@@ -2740,7 +2866,7 @@ static bool parseLocalAiModels(int code, const String& payload,
 
   if (code != HTTP_CODE_OK) {
     runtimeHealth.localAiDetail = code > 0 ? httpStatusText(code) : transportError;
-    runtimeHealth.voiceDetail = "LocalAI unavailable";
+    runtimeHealth.voiceDetail = code > 0 ? "model list unavailable" : "LocalAI unavailable";
     updateServiceStatusFromHealth();
     return false;
   }
@@ -2759,6 +2885,7 @@ static bool parseLocalAiModels(int code, const String& payload,
 
   const JsonArrayConst data = models["data"].as<JsonArrayConst>();
   runtimeHealth.localAiHttpOk = true;
+  runtimeHealth.modelsListed = true;
   runtimeHealth.chatModelReady = modelListContains(data, settings.chatModel);
   runtimeHealth.voiceHttpOk = modelListContains(data, settings.sttModel);
   runtimeHealth.voiceTtsOk = modelListContains(data, settings.ttsModel);
@@ -2812,8 +2939,12 @@ static bool ensureVoiceServiceReady(bool showFailure) {
   if (runtimeHealth.voiceHttpOk) return true;
 
   if (showFailure) {
-    showBlockingStatus("STT model is not ready",
-                       "Install the configured STT model in LocalAI or change it in Settings > Models, then tap Voice again.");
+    if (!runtimeHealth.localAiHttpOk || !runtimeHealth.modelsListed) {
+      showBlockingStatus("Cannot check STT model", "Check LocalAI, the API key and network in Settings > Health.");
+    } else {
+      showBlockingStatus("STT model is not ready",
+                         "Install the configured STT model in LocalAI or change it in Settings > Models, then tap Voice again.");
+    }
     delay(2600);
     currentScreen = Screen::Home;
     needsRedraw = true;
@@ -2841,6 +2972,7 @@ static void checkLocalServices(bool showScreen) {
     runtimeHealth.wifiDetail = "not connected";
     runtimeHealth.localAiChecked = true;
     runtimeHealth.localAiHttpOk = false;
+    runtimeHealth.modelsListed = false;
     runtimeHealth.chatModelReady = false;
     runtimeHealth.localAiDetail = "no Wi-Fi";
     runtimeHealth.voiceChecked = true;
@@ -2887,9 +3019,7 @@ static void checkLocalServices(bool showScreen) {
                              ? (runtimeHealth.voiceHttpOk
                                     ? "Chat and speech recognition models are available."
                                     : "Chat is ready. Voice remains optional until an STT model is available.")
-                             : (runtimeHealth.localAiHttpOk
-                                    ? "LocalAI responded, but the configured chat model is not listed."
-                                    : "Check the private server address, port, firewall and container state."),
+                             : serviceStatus,
                          95, false);
     animateStartupFor(180);
   }
@@ -2950,11 +3080,15 @@ static void submitPrompt(const String& prompt) {
 
   String answer;
   String error;
-  if (localAiGenerate(cleanPrompt, answer, error)) {
+  int chatHttpCode = 0;
+  if (localAiGenerate(cleanPrompt, answer, error, chatHttpCode)) {
     lastAnswer = answer;
+    runtimeHealth.wifiChecked = true;
+    runtimeHealth.wifiOk = true;
     runtimeHealth.localAiChecked = true;
     runtimeHealth.localAiHttpOk = true;
     runtimeHealth.chatModelReady = true;
+    runtimeHealth.chatRequestFailed = false;
     runtimeHealth.localAiDetail = "chat generated OK";
     updateServiceStatusFromHealth();
     drawHome();
@@ -2981,8 +3115,30 @@ static void submitPrompt(const String& prompt) {
     }
   } else {
     lastAnswer = "Error: " + error;
-    runtimeHealth.localAiChecked = true;
-    runtimeHealth.localAiHttpOk = false;
+    runtimeHealth.chatRequestFailed = true;
+    runtimeHealth.wifiChecked = true;
+    runtimeHealth.wifiOk = WiFi.status() == WL_CONNECTED;
+    if (!runtimeHealth.wifiOk) {
+      runtimeHealth.wifiDetail = "not connected";
+      runtimeHealth.localAiChecked = true;
+      runtimeHealth.localAiHttpOk = false;
+    } else if (chatHttpCode > 0) {
+      // Even an HTTP error or a reasoning-only completion proves that the
+      // server responded. Do not turn the API offline or invalidate STT.
+      runtimeHealth.localAiChecked = true;
+      runtimeHealth.localAiHttpOk = true;
+    } else if (chatHttpCode < 0) {
+      // A model can time out while the shared API remains reachable.
+      // Independently check the model-list endpoint before declaring offline.
+      String payload;
+      String healthError;
+      const int code = localAiGetCode(localAiUrl("/v1/models"),
+                                       HEALTH_LOCALAI_TIMEOUT_MS, payload, healthError);
+      parseLocalAiModels(code, payload, healthError);
+    } else if (settings.aiHost.length() == 0) {
+      runtimeHealth.localAiChecked = true;
+      runtimeHealth.localAiHttpOk = false;
+    }
     runtimeHealth.localAiDetail = "chat request failed";
     updateServiceStatusFromHealth();
     serviceStatus = "AI request failed: " + trimToWidth(error, 80);
@@ -3035,6 +3191,11 @@ static void submitVoicePrompt() {
     return;
   }
   audio.release();
+  // A successful transcription is also evidence that the shared API is online.
+  runtimeHealth.wifiChecked = true;
+  runtimeHealth.wifiOk = true;
+  runtimeHealth.localAiChecked = true;
+  runtimeHealth.localAiHttpOk = true;
   runtimeHealth.voiceChecked = true;
   runtimeHealth.voiceHttpOk = true;
   runtimeHealth.voiceDetail = runtimeHealth.voiceTtsOk
@@ -3116,17 +3277,18 @@ static void acceptKeyboard() {
     runtimeHealth.wifiChecked = false;
     runtimeHealth.wifiOk = false;
     runtimeHealth.wifiDetail = "tap Reconnect";
-  } else {
-    runtimeHealth.localAiChecked = false;
-    runtimeHealth.localAiHttpOk = false;
-    runtimeHealth.chatModelReady = false;
-    runtimeHealth.localAiDetail = "run Health";
-    runtimeHealth.voiceChecked = false;
-    runtimeHealth.voiceHttpOk = false;
-    runtimeHealth.voiceTtsChecked = false;
-    runtimeHealth.voiceTtsOk = false;
-    runtimeHealth.voiceDetail = "run Health";
   }
+  runtimeHealth.localAiChecked = false;
+  runtimeHealth.localAiHttpOk = false;
+  runtimeHealth.modelsListed = false;
+  runtimeHealth.chatModelReady = false;
+  runtimeHealth.chatRequestFailed = false;
+  runtimeHealth.localAiDetail = "run Health";
+  runtimeHealth.voiceChecked = false;
+  runtimeHealth.voiceHttpOk = false;
+  runtimeHealth.voiceTtsChecked = false;
+  runtimeHealth.voiceTtsOk = false;
+  runtimeHealth.voiceDetail = "run Health";
   updateServiceStatusFromHealth();
   serviceStatus = wifiChanged
       ? "Wi-Fi credentials saved locally. Tap Reconnect to apply them."

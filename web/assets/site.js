@@ -57,6 +57,9 @@ async function checkRelease() {
     if (info.name !== 'Local Desk AI Assistant' || info.chip !== 'ESP32-S3' ||
         info.environment !== 'crowpanel_v12_local_ai' ||
         !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(info.version || '') ||
+        !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(info.release_version || '') ||
+        (info.version !== info.release_version &&
+         !info.version.startsWith(info.release_version + '+g')) ||
         info.normal_update_preserves_settings !== true) {
       throw new Error('Unexpected release metadata');
     }
@@ -75,7 +78,7 @@ async function checkRelease() {
       state(id, true, 'Firmware ready · ' + (bytes / 1048576).toFixed(2) + ' MiB');
     }
 
-    setVersion(info.version);
+    setVersion(info.release_version);
     byId('releaseLinks').hidden = false;
 
     if (!window.isSecureContext || !('serial' in navigator)) {

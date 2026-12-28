@@ -160,7 +160,7 @@ Reply language: Polish
 Spoken replies: włącz dopiero po poprawnym teście TTS
 ```
 
-Po zapisaniu użyj **Health**. Kontrola sprawdza połączenie z API i obecność identyfikatorów modeli na liście `/v1/models`.
+Po zapisaniu użyj **Health**. Kontrola sprawdza połączenie z API i obecność identyfikatorów modeli na liście `/v1/models`, a nie generowanie odpowiedzi. Stan Check oznacza między innymi brak modelu lub błąd czatu przy działającym API.
 
 ## 7. Tryb Auto
 
@@ -174,6 +174,14 @@ W trybie **Auto** model czatu ma odpowiadać w języku pytania. Dla krótkich na
 - upewnij się, że model czatu obsługuje polski;
 - sprawdź, czy identyfikator modelu jest poprawny;
 - uruchom test czatu bez STT i TTS.
+
+### Serwer działa, ale model nie zwraca odpowiedzi
+
+- skopiuj dokładny identyfikator modelu z `/v1/models`, nie tylko nazwę wyświetlaną w interfejsie LocalAI;
+- sprawdź wywołanie czatu opisane w [LOCALAI_DOCKER_SETUP.md](LOCALAI_DOCKER_SETUP.md#localai-is-online-but-chat-returns-no-answer);
+- puste `choices[0].message.content` z `finish_reason: length` może oznaczać wyczerpanie budżetu tokenów podczas rozumowania;
+- od wersji 0.6.5 panel prosi o wyłączenie rozumowania przez `metadata.enable_thinking`, zwiększa limit do 768 tokenów i w uzasadnionych przypadkach ponawia raz z limitem 1536;
+- jeśli nadal brak odpowiedzi, sprawdź logi LocalAI lub przetestuj inny model instrukcyjny. Wyłączenie rozumowania w konfiguracji całego modelu ma wpływ także na inne urządzenia korzystające z tego modelu.
 
 ### Transkrypcja jest błędna
 

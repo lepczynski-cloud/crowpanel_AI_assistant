@@ -2,6 +2,20 @@
 
 All notable project changes are documented here.
 
+## 0.6.5 - LocalAI chat reliability and version display
+
+### Fixed
+
+- Display the release number without the commit suffix on the panel and website. Keep the revision in the build metadata and the unique installer version.
+- Ask LocalAI to disable thinking for panel chat requests via request metadata, without changing the model configuration for other clients. Increase the initial output token budget from 180 to 768; retry once at 1536 only when a valid empty completion indicates reasoning or a token limit.
+- Read chat responses with a bounded 64 KiB buffer, including HTTP chunked responses. Distinguish invalid JSON, missing choices, empty bodies, token exhaustion and reasoning-only completions from transport errors. Do not speak or display the separate reasoning field.
+- Keep the shared API reachable when it returns an HTTP response, mark failed chat or missing models as Check, and recheck `/v1/models` separately after chat transport failures. Preserve the last chat failure until a successful answer or changed settings.
+- Add serial chat diagnostics for HTTP status, finish reason, content length and token counts without logging prompt, answer or API key.
+
+### Preserved
+
+- Existing Cloudflare Pages build entrypoint, PlatformIO environment, factory/update manifests, saved settings, audio drivers, device photos, other project links and LocalAI Docker backend.
+
 ## 0.6.4 - Restore Cloudflare Pages build entrypoint
 
 ### Fixed

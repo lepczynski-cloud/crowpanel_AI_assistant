@@ -14,11 +14,13 @@ Local Desk AI Assistant is a local-first touchscreen assistant for the **Elecrow
 
 > This repository targets the ESP32-S3 product only. Do not flash this firmware to the similarly named ESP32-P4 panel.
 
-## Release 0.6.4
+## Release 0.6.5
 
-This release keeps the shared LocalAI Docker architecture and restores the original Cloudflare Pages build entrypoint used by the project.
+This release fixes empty chat completions with reasoning-capable LocalAI models, separates chat errors from API reachability, and displays only the release number on the panel and website.
 
-- restored `bash scripts/build_pages.sh` for automatic Cloudflare website and firmware builds;
+- requests a concise, non-thinking chat response with a 768-token budget; retries once at 1536 tokens only for an empty completion with evidence of a token limit or reasoning;
+- shows `Check` instead of `Offline` when the API responds but chat fails; Health checks the model list and does not erase the last generation failure;
+- keeps `bash scripts/build_pages.sh` for automatic Cloudflare website and firmware builds;
 - one LocalAI address and optional API key for chat, STT and TTS;
 - official LocalAI Docker Compose setup as the primary installation path;
 - English-first voice example and a separate Polish guide;

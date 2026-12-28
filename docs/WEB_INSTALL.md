@@ -51,7 +51,7 @@ No Voice companion archive is published. Chat, STT and TTS are provided by the s
 
 ## Automatic publication in Cloudflare Pages
 
-The repository `VERSION` file is the single source of the release number. During a Cloudflare Pages build, the short source revision is appended automatically, for example `0.6.4+gabcdef0`. The same build value is generated into the firmware and written to both installer manifests and `build-info.json`.
+The repository `VERSION` file is the single source of the release number. The panel and project website display only the release number, for example `0.6.5`. During a Cloudflare Pages build, the short source revision is retained in the unique installer build version, for example `0.6.5+gabcdef0`. Both installer manifests and `build-info.json` retain this identifier; `build-info.json` also exposes the plain `release_version` and separate `revision` fields.
 
 Use these Cloudflare Pages settings:
 
